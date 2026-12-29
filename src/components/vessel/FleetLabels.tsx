@@ -1,7 +1,7 @@
-import { DEFAULT_MAP_ZOOM } from '@/lib/vessel/navigation';
+import { centerMapOnVessel } from '@/lib/mission-camera';
 import { getVesselIdentity } from '@/lib/vessel/vessel';
 import { useFleetInteraction, useFleetInteractions } from '@/lib/vessel/use-interactions';
-import { selectPlanningVesselId } from '@/lib/vessel/interactions';
+import { selectActiveVesselId, selectPlanningVesselId } from '@/lib/vessel/interactions';
 import { useLayoutEffect, useRef } from 'react';
 import { useMap } from '@/components/ui/map';
 import { placeVesselLabel, relativeLabelRect } from '@/lib/vessel/label-placement';
@@ -11,6 +11,8 @@ import type { Vessel } from '@/lib/vessel/vessel';
 // Separate viewport overlay: vessel headings never rotate the identity text.
 export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vessel[]; onFocusVessel: () => void }) {
   const interactions = useFleetInteractions();
+  const selectedVesselId = useFleetInteraction(selectActiveVesselId);
+  const popoverVesselId = useFleetInteraction(state => state.popoverVesselId);
   const planningVesselId = useFleetInteraction(selectPlanningVesselId);
   const lockedVesselId = planningVesselId;
   const { map, isLoaded } = useMap();
@@ -18,10 +20,14 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
   useLayoutEffect(() => {
     if (!map || !isLoaded || !root.current) return;
     const overlay = root.current;
+    const fineHover = window.matchMedia('(hover: hover) and (pointer: fine)');
+    let pendingOpen: (() => void) | undefined;
     const entries = vessels.map(vessel => {
       const label = document.createElement('button');
       label.type = 'button';
-      label.setAttribute('aria-label', `Focus ${getVesselIdentity(vessel)} on map`);
+      label.setAttribute('aria-label', `Show ${getVesselIdentity(vessel)} actions`);
+      label.setAttribute('aria-haspopup', 'dialog');
+      label.setAttribute('aria-expanded', 'false');
       // Keep taps on badges out of map gestures and waypoint placement.
       const stopPropagation = (event: Event) => event.stopPropagation();
       label.addEventListener('mousedown', stopPropagation);
@@ -29,41 +35,43 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
       label.addEventListener('click', event => {
         event.stopPropagation();
         if (selectPlanningVesselId(interactions.getSnapshot())) return;
-        onFocusVessel();
-        const container = map.getContainer();
-        const occupied = (selector: string, side: 'left' | 'right') => {
-          const panel = container.querySelector<HTMLElement>(selector);
-          if (!panel || panel.hasAttribute('data-ending-style')) return 0;
-          const bounds = panel.getBoundingClientRect();
-          const viewport = container.getBoundingClientRect();
-          return Math.max(0, Math.min(container.clientWidth, side === 'left' ? bounds.right - viewport.left : viewport.right - bounds.left));
+        if (pendingOpen) {
+          map.off('moveend', pendingOpen);
+          pendingOpen = undefined;
+          map.stop();
+        }
+        label.focus({ preventScroll: true });
+        const openDetails = () => {
+          if (document.activeElement !== label || selectPlanningVesselId(interactions.getSnapshot()) ||
+              interactions.getSnapshot().popoverVesselId === vessel.id) return;
+          const hull = map.getContainer().querySelector(`[data-vessel-hull="${CSS.escape(vessel.id)}"]`);
+          hull?.closest('button')?.click();
         };
-        const left = occupied('.activity-drawer-popup', 'left');
-        const right = occupied('.mission-drawer-popup', 'right');
-        map.easeTo({
-          center: vessel.simulation.getFrame().position,
-          zoom: Math.max(map.getZoom(), DEFAULT_MAP_ZOOM),
-          offset: [(left - right) / 2, 0],
-          duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300,
-        });
+        if (label.dataset.offscreen !== 'true') {
+          openDetails();
+          return;
+        }
+        onFocusVessel();
+        pendingOpen = () => {
+          pendingOpen = undefined;
+          openDetails();
+        };
+        map.once('moveend', pendingOpen);
+        centerMapOnVessel(map, vessel);
       });
       label.className = 'vessel-identity';
       label.dataset.vesselId = vessel.id;
       const content = document.createElement('span');
-      content.className = 'vessel-identity-content';
+      content.className = 'vessel-identity-content block w-max';
       const fleetId = document.createElement('span');
       fleetId.textContent = vessel.id;
       const series = document.createElement('span');
-      series.className = 'vessel-identity-series';
+      series.className = 'vessel-identity-series mt-px block font-sans text-[10px]/3 font-normal text-neutral-400';
       series.textContent = vessel.series.label;
       content.append(fleetId, series);
       label.append(content);
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      line.classList.add('vessel-identity-leader');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.append(path);
-      overlay.append(line, label);
-      return { vessel, label, line, path, side: 'below' as LabelSide };
+      overlay.append(label);
+      return { vessel, label, side: 'below' as LabelSide };
     });
     const update = () => {
       const overlayBounds = overlay.getBoundingClientRect();
@@ -81,22 +89,28 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
         const bounds = relativeLabelRect(outline.getBoundingClientRect(), overlayBounds, viewport);
         // A small inset allowance includes the hull stroke in collision checks.
         const hull = { x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 };
-        return [{ entry, hull, size: { width: entry.label.offsetWidth, height: entry.label.offsetHeight } }];
+        return [{ entry, hull, image, markerButton: image.closest('button'), size: { width: entry.label.offsetWidth, height: entry.label.offsetHeight } }];
       });
       const occupied: LabelRect[] = measurements.map(item => item.hull);
-      for (const { entry, hull, size } of measurements) {
-        const placement = placeVesselLabel(hull, size, viewport, occupied, entry.side);
+      for (const { entry, hull, image, markerButton, size } of measurements) {
+        const accessibleName = markerButton?.getAttribute('aria-label');
+        if (accessibleName && entry.label.getAttribute('aria-label') !== accessibleName) {
+          entry.label.setAttribute('aria-label', accessibleName);
+        }
+        const offscreen = hull.x >= viewport.width || hull.y >= viewport.height ||
+          hull.x + hull.width <= 0 || hull.y + hull.height <= 0;
+        const offscreenValue = String(offscreen);
+        if (entry.label.dataset.offscreen !== offscreenValue) {
+          entry.label.dataset.offscreen = offscreenValue;
+        }
+        const hovered = fineHover.matches && (entry.label.matches(':hover') || markerButton?.matches(':hover'));
+        const engaged = !offscreen && !entry.label.disabled && Boolean(hovered || entry.label.matches(':focus-visible'));
+        entry.label.toggleAttribute('data-marker-engaged', engaged);
+        image.toggleAttribute('data-label-engaged', engaged);
+        const placement = placeVesselLabel(hull, size, viewport, occupied, entry.side, offscreen ? 14 : 6);
         occupied.push(placement);
         entry.side = placement.side;
         entry.label.style.transform = `translate(${placement.x}px, ${placement.y}px)`;
-        const centerX = hull.x + hull.width / 2, centerY = hull.y + hull.height / 2;
-        const endX = Math.max(placement.x, Math.min(centerX, placement.x + size.width));
-        const endY = Math.max(placement.y, Math.min(centerY, placement.y + size.height));
-        const dx = endX - centerX, dy = endY - centerY;
-        const factor = Math.min(dx ? hull.width / 2 / Math.abs(dx) : Infinity, dy ? hull.height / 2 / Math.abs(dy) : Infinity);
-        const normalBelow = placement.side === 'below' && Math.abs(placement.y - hull.y - hull.height - 14) < 1;
-        entry.line.style.visibility = normalBelow ? 'hidden' : 'visible';
-        entry.path.setAttribute('d', `M${centerX + dx * factor} ${centerY + dy * factor}L${endX} ${endY}`);
       }
     };
     // Coalesce telemetry/resize notifications and read after marker DOM writes.
@@ -113,16 +127,21 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
     const unsubscribe = vessels.map(vessel => vessel.simulation.subscribeFrames(scheduleUpdate));
     map.on('render', rendered);
     map.on('resize', scheduleUpdate);
+    const container = map.getContainer();
+    const engagementEvents = ['pointerover', 'pointerout', 'focusin', 'focusout'] as const;
+    engagementEvents.forEach(event => container.addEventListener(event, scheduleUpdate));
     const resizeObserver = new ResizeObserver(scheduleUpdate);
     entries.forEach(({ label }) => resizeObserver.observe(label));
     update();
     return () => {
+      if (pendingOpen) map.off('moveend', pendingOpen);
       resizeObserver.disconnect();
       unsubscribe.forEach(cleanup => cleanup());
       cancelAnimationFrame(pendingFrame);
       map.off('render', rendered);
       map.off('resize', scheduleUpdate);
-      entries.forEach(({ label, line }) => { label.remove(); line.remove(); });
+      engagementEvents.forEach(event => container.removeEventListener(event, scheduleUpdate));
+      entries.forEach(({ label }) => label.remove());
     };
   }, [map, isLoaded, vessels, interactions, onFocusVessel]);
   useLayoutEffect(() => {
@@ -134,11 +153,13 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
       const content = label.querySelector<HTMLElement>('.vessel-identity-content');
       const series = label.querySelector<HTMLElement>('.vessel-identity-series');
       if (!vessel || !content || !series) return [];
+      label.setAttribute('aria-expanded', String(popoverVesselId === vessel.id));
       label.disabled = planningVesselId !== null;
       if (label.disabled) label.setAttribute('aria-describedby', 'vessel-selection-status');
       else label.removeAttribute('aria-describedby');
+      label.dataset.selected = String(selectedVesselId === vessel.id);
       label.dataset.unavailable = String(lockedVesselId !== null && lockedVesselId !== vessel.id);
-      series.textContent = vessel.series.label + (planningVesselId === vessel.id ? ' · Planning' : '');
+      series.textContent = vessel.series.label;
       return [{ label, content }];
     });
     const sizes = targets.map(({ label, content }) => ({ label, width: content.offsetWidth + 18, height: content.offsetHeight + 12 }));
@@ -146,6 +167,6 @@ export function FleetLabels({ vessels, onFocusVessel }: { vessels: readonly Vess
       label.style.width = `${width}px`;
       label.style.height = `${height}px`;
     });
-  }, [map, isLoaded, vessels, planningVesselId, lockedVesselId]);
-  return <div ref={root} className='vessel-identities' />;
+  }, [map, isLoaded, vessels, planningVesselId, lockedVesselId, selectedVesselId, popoverVesselId]);
+  return <div ref={root} className='pointer-events-none absolute inset-0 z-5 overflow-hidden' />;
 }

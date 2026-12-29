@@ -1,8 +1,8 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { placeMapTooltip } from '../src/lib/map-tooltip-placement.ts';
+import { placeMapTooltip } from '@/lib/map-tooltip-placement.ts';
 
-const layout = { x: 500, y: 350, width: 240, height: 140, viewportWidth: 1000, viewportHeight: 700, gap: 74, preferredSide: 'left' };
+const layout: Parameters<typeof placeMapTooltip>[0] = { x: 500, y: 350, width: 240, height: 140, viewportWidth: 1000, viewportHeight: 700, gap: 74, preferredSide: 'left' };
 
 test('tooltip leaves a clear gap beside the vessel and prefers the requested side', () => {
   const left = placeMapTooltip(layout);

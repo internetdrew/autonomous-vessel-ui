@@ -1,18 +1,19 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createVesselSimulation } from '../src/lib/vessel/simulation.ts';
+import { createVesselSimulation } from '@/lib/vessel/simulation.ts';
 import {
+  type Coordinate,
   WAYPOINT,
   INITIAL_CENTER,
   destinationFrom,
-} from '../src/lib/vessel/navigation.ts';
-import { createMissionDraft, distanceNm, missionSpeedError, canReviewMission } from '../src/lib/vessel/mission.ts';
-import { DEMO_PROPULSION } from '../src/lib/vessel/propulsion.ts';
+} from '@/lib/vessel/navigation.ts';
+import { type MissionDraft, createMissionDraft, distanceNm, missionSpeedError, canReviewMission } from '@/lib/vessel/mission.ts';
+import { DEMO_PROPULSION } from '@/lib/vessel/propulsion.ts';
 
-function setup(propulsion) {
+function setup(propulsion?: Parameters<typeof createVesselSimulation>[1]) {
   let time = 0,
     nextId = 0;
-  const callbacks = new Map();
+  const callbacks = new Map<number, FrameRequestCallback>();
   const simulation = createVesselSimulation({
     now: () => time,
     request: callback => {
@@ -32,7 +33,7 @@ function setup(propulsion) {
     },
   };
 }
-const plan = (points = [WAYPOINT], speed = 12, turnSpeed = 4) => ({
+const plan = (points = [WAYPOINT], speed = 12, turnSpeed = 4): MissionDraft => ({
   ...createMissionDraft(speed),
   origin: [...INITIAL_CENTER],
   waypoints: points,
@@ -59,7 +60,7 @@ test('idle vessels have no demo target and deploy without teleporting', () => {
   assert.equal(callbacks.size, 1);
   draft.waypoints[0] = [0, 0];
   assert.deepEqual(
-    simulation.getFrame().mission.targets[0],
+    simulation.getFrame().mission?.targets[0],
     WAYPOINT,
     'deployed geometry is independent of its draft',
   );
@@ -166,7 +167,7 @@ test('propulsion builds throttle, pushes harder at low speed, and tapers at high
   simulation.setVisible(true);
   const target = destinationFrom(INITIAL_CENTER, 0, 10);
   simulation.deploy(plan([target], 40));
-  const times = new Map();
+  const times = new Map<number, number>();
   let lowPush = 0, highPush = 0, previous = 0;
   for (let i = 1; i <= 1000; i++) {
     step(100);
@@ -179,10 +180,14 @@ test('propulsion builds throttle, pushes harder at low speed, and tapers at high
     assert.ok(speed <= simulation.maxSpeed);
     previous = speed;
   }
-  assert.ok(times.get(5) > 2 && times.get(5) < 5);
-  assert.ok(times.get(12) > times.get(5) && times.get(12) < 10);
-  assert.ok(times.get(20) > times.get(12) + 3);
-  assert.ok(times.get(39) > times.get(20) + 20);
+  const five = times.get(5);
+  const twelve = times.get(12);
+  const twenty = times.get(20);
+  const thirtyNine = times.get(39);
+  assert.ok(five !== undefined && five > 2 && five < 5);
+  assert.ok(twelve !== undefined && twelve > five && twelve < 10);
+  assert.ok(twenty !== undefined && twenty > twelve + 3);
+  assert.ok(thirtyNine !== undefined && thirtyNine > twenty + 20);
   assert.ok(lowPush > highPush * 2);
 });
 
@@ -306,7 +311,7 @@ test('all waypoints are visited in order, with turn-speed zones and exact arriva
   simulation.setVisible(true);
   simulation.deploy(plan(points, 6, 2));
   const phases = new Set(),
-    speeds = new Set(),
+    speeds = new Set<number>(),
     targets = new Set();
   for (let i = 0; i < 1500 && simulation.getFrame().playing; i++) {
     step(100);
@@ -352,7 +357,7 @@ test('all waypoints are visited in order, with turn-speed zones and exact arriva
 test('short grid legs retain elapsed time and a second deployment starts at the live position', () => {
   const { simulation, callbacks, step } = setup();
   const center = destinationFrom(INITIAL_CENTER, 90, 50 / 1852);
-  const draft = {
+  const draft: MissionDraft = {
     ...createMissionDraft(8),
     type: 'grid',
     grid: {
@@ -368,6 +373,9 @@ test('short grid legs retain elapsed time and a second deployment starts at the 
   simulation.setMultiplier(3600);
   assert.equal(simulation.deploy(draft), true);
   const deployed = simulation.getFrame().mission;
+  assert.ok(deployed);
+  const lastTarget = deployed.targets.at(-1);
+  assert.ok(lastTarget);
   assert.deepEqual(
     deployed.origin,
     INITIAL_CENTER,
@@ -375,7 +383,7 @@ test('short grid legs retain elapsed time and a second deployment starts at the 
   );
   assert.ok(
     distanceNm(INITIAL_CENTER, deployed.targets[0]) <=
-      distanceNm(INITIAL_CENTER, deployed.targets.at(-1)),
+      distanceNm(INITIAL_CENTER, lastTarget),
   );
   step(250);
   assert.equal(
@@ -383,12 +391,12 @@ test('short grid legs retain elapsed time and a second deployment starts at the 
     true,
     'one tick can traverse several short passes',
   );
-  assert.deepEqual(simulation.getFrame().position, deployed.targets.at(-1));
+  const arrived = simulation.getFrame();
+  assert.deepEqual(arrived.position, lastTarget);
+  assert.ok(arrived.mission);
   assert.equal(
     simulation.getFrame().distance,
-    simulation
-      .getFrame()
-      .mission.coordinates.slice(1)
+    arrived.mission.coordinates.slice(1)
       .reduce(
         (sum, point, i) => sum + distanceNm(deployed.coordinates[i], point),
         0,
@@ -402,11 +410,11 @@ test('short grid legs retain elapsed time and a second deployment starts at the 
     )
       index++;
   assert.equal(index, deployed.targets.length);
-  const position = [...simulation.getFrame().position];
+  const position: Coordinate = [...simulation.getFrame().position];
   const nextTarget = destinationFrom(position, 180, 10 / 1852);
   assert.equal(simulation.deploy(plan([nextTarget])), true);
   assert.deepEqual(simulation.getFrame().position, position);
-  assert.deepEqual(simulation.getFrame().mission.origin, position);
+  assert.deepEqual(simulation.getFrame().mission?.origin, position);
   assert.deepEqual(simulation.getFrame().nextWaypoint, nextTarget);
   step(250);
   assert.deepEqual(simulation.getFrame().position, nextTarget);
@@ -494,12 +502,12 @@ test('abort stops at the current position, clears execution, and cannot resume',
   assert.equal(simulation.getFrame().mission, null);
   assert.deepEqual(simulation.getFrame().position, before.position);
   assert.equal(simulation.deploy(plan()), true);
-  assert.deepEqual(simulation.getFrame().mission.origin, before.position);
+  assert.deepEqual(simulation.getFrame().mission?.origin, before.position);
 });
 
 test('paused survey missions abort without changing the stop location', () => {
   const { simulation, callbacks, step } = setup();
-  const draft = {
+  const draft: MissionDraft = {
     ...createMissionDraft(12),
     type: 'grid',
     grid: {
@@ -530,7 +538,7 @@ test('paused survey missions abort without changing the stop location', () => {
     true,
     'new deployment is allowed after abort',
   );
-  assert.deepEqual(simulation.getFrame().mission.origin, paused.position);
+  assert.deepEqual(simulation.getFrame().mission?.origin, paused.position);
 });
 
 test('a second vessel starts and resets east without moving the original vessel', () => {
@@ -556,6 +564,8 @@ test('mission speed pairs apply atomically without resetting route progress or p
   const before = simulation.getFrame();
   assert.equal(simulation.setMissionSpeeds(10, 5), true);
   const after = simulation.getFrame();
+  assert.ok(before.mission);
+  assert.ok(after.mission);
   assert.equal(after.mission.speed, 10);
   assert.equal(after.mission.turnSpeed, 5);
   assert.equal(after.distance, before.distance);
@@ -563,10 +573,10 @@ test('mission speed pairs apply atomically without resetting route progress or p
   assert.equal(after.targetIndex, before.targetIndex);
   assert.equal(after.playing, before.playing);
   assert.deepEqual(after.mission.coordinates, before.mission.coordinates);
-  for (const pair of [[5, 6], [0, 1], [10.5, 4], [Infinity, 4], [999, 4]]) {
-    assert.equal(simulation.setMissionSpeeds(...pair), false);
-    assert.equal(simulation.getFrame().mission.speed, 10);
-    assert.equal(simulation.getFrame().mission.turnSpeed, 5);
+  for (const [speed, turnSpeed] of [[5, 6], [0, 1], [10.5, 4], [Infinity, 4], [999, 4]]) {
+    assert.equal(simulation.setMissionSpeeds(speed, turnSpeed), false);
+    assert.equal(simulation.getFrame().mission?.speed, 10);
+    assert.equal(simulation.getFrame().mission?.turnSpeed, 5);
   }
   simulation.setPlaying(false);
   assert.equal(simulation.setMissionSpeeds(8, 3), true);
@@ -594,6 +604,7 @@ test('activity captures accepted mission actions without duplicate or internal e
   simulation.abort();
   assert.deepEqual(activity.getSnapshot().map(e => e.title), ['Mission aborted', 'Speeds changed', 'Mission resumed', 'Mission paused', 'Waypoint mission deployed']);
   const change = activity.getSnapshot().find(e => e.speeds);
+  assert.ok(change);
   assert.deepEqual(change.speeds, { before: [12, 4], after: [10, 3] });
   assert.equal(notifications, 5);
   const saved = activity.getSnapshot();

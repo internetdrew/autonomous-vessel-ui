@@ -63,7 +63,7 @@ function MissionDrawerBody(props: ComponentProps<typeof MissionPlanner>) {
     return () => cancelAnimationFrame(frame);
   }, [map, props.isOpen, props.vessel]);
   return snapshot.mission ? (
-    <MissionMonitor vessel={props.vessel} mobile={props.mobile} />
+    <MissionMonitor vessel={props.vessel} />
   ) : (
     <MissionPlanner {...props} />
   );
@@ -102,6 +102,7 @@ export function MissionDrawer({
   const [drafts, setDrafts] = useState<Record<string, MissionDraft>>({});
   const choosingType = !!panel && (steps[panel.vesselId] ?? 'type') === 'type'
     && !vessels.find(vessel => vessel.id === panel.vesselId)?.simulation.getSnapshot().mission;
+  const expandedOnly = !!panel && !panel.planning;
   const compactSnap = compactHeight;
   const attachDrawerMotion = useCallback(
     (popup: HTMLDivElement | null) => {
@@ -116,7 +117,7 @@ export function MissionDrawer({
       open={open}
       onOpenChange={(nextOpen, details) => {
         if (!nextOpen) {
-          if (mobile && details.reason === 'swipe') {
+          if (mobile && !expandedOnly && details.reason === 'swipe') {
             details.cancel();
             setMobileSnap(MISSION_COMPACT_SNAP);
             return;
@@ -137,9 +138,9 @@ export function MissionDrawer({
         }
       }}
       onOpenChangeComplete={open => { if (!open) setMobileSnap(MISSION_COMPACT_SNAP); }}
-      snapPoints={mobile ? [compactSnap, expandedHeight] : undefined}
-      snapPoint={mobile ? (mobileSnap === MISSION_COMPACT_SNAP ? compactSnap : expandedHeight) : null}
-      onSnapPointChange={point => { if (point !== null) setMobileSnap(point === compactSnap ? MISSION_COMPACT_SNAP : MISSION_EXPANDED_SNAP); }}
+      snapPoints={mobile ? (expandedOnly ? [expandedHeight] : [compactSnap, expandedHeight]) : undefined}
+      snapPoint={mobile ? (!expandedOnly && mobileSnap === MISSION_COMPACT_SNAP ? compactSnap : expandedHeight) : null}
+      onSnapPointChange={point => { if (!expandedOnly && point !== null) setMobileSnap(point === compactSnap ? MISSION_COMPACT_SNAP : MISSION_EXPANDED_SNAP); }}
       snapToSequentialPoints
       swipeDirection={mobile ? 'down' : 'right'}
       modal={false}
@@ -251,15 +252,16 @@ export function MissionDrawer({
                 compactHeight={compactHeight}
                 choosingType={choosingType}
                 onCompactHeightChange={setCompactHeight}
-                compact={mobileSnap === MISSION_COMPACT_SNAP}
+                expandedOnly={expandedOnly}
+                compact={!expandedOnly && mobileSnap === MISSION_COMPACT_SNAP}
                 onToggle={() => setMobileSnap(mobileSnap === MISSION_COMPACT_SNAP ? MISSION_EXPANDED_SNAP : MISSION_COMPACT_SNAP)}
-                finalFocus={() => payload?.returnFocus.current ?? false}
+                finalFocus={() => interactions.getSnapshot().popoverVesselId ? false : payload?.returnFocus.current ?? false}
               >{content}</MissionMobileDrawer>
             ) : <Drawer.Viewport className='mission-drawer-viewport pointer-events-none fixed inset-0 my-(--map-edge-inset) ml-4 mr-[calc(var(--map-edge-inset,1rem)+2.125rem+0.5rem)] z-60 flex justify-end overflow-hidden'>
               <Drawer.Popup
                 ref={attachDrawerMotion}
                 finalFocus={() => payload?.returnFocus.current ?? false}
-                className='dark mission-drawer-popup pointer-events-auto relative flex self-start flex-col rounded-2xl max-h-full w-96 max-w-full overflow-hidden border border-neutral-800 bg-neutral-900 text-foreground shadow-[0_8px_24px_rgba(0,0,0,0.22)] outline-none'
+                className='dark mission-drawer-popup pointer-events-auto relative flex self-start flex-col rounded-vessel-popover max-h-full w-80 max-w-full overflow-hidden border border-neutral-800 bg-neutral-900 text-foreground shadow-[0_8px_24px_rgba(0,0,0,0.22)] outline-none'
               >
                 <Drawer.Content className='mission-drawer-content relative flex min-h-0 flex-1 flex-col overflow-hidden'>
                   {content}

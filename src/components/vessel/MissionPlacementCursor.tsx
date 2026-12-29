@@ -2,13 +2,17 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { MapMouseEvent } from 'maplibre-gl';
 import { useMap } from '@/components/ui/map';
+import type { Coordinate } from '@/lib/vessel/navigation';
 
-/** Cursor feedback stays outside React's render cycle and writes at most once per frame. */
-export function MissionPlacementCursor({ label }: { label: string }) {
+type CalloutPosition = Pick<MapMouseEvent, 'point'> & { lngLat: { lng: number; lat: number } };
+
+export function MissionPlacementCursor({ label, waypoint }: { label: string; waypoint?: Coordinate }) {
   const { map } = useMap();
   const position = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const value = useRef<HTMLSpanElement>(null);
+  const updateCallout = useRef<((position: CalloutPosition) => void) | null>(null);
+  const dragging = waypoint !== undefined;
 
   useEffect(() => {
     const wrapper = position.current;
@@ -18,7 +22,7 @@ export function MissionPlacementCursor({ label }: { label: string }) {
     const container = map.getContainer();
     let width = container.clientWidth, height = container.clientHeight;
     let calloutWidth = 240, calloutHeight = 72;
-    let pending: MapMouseEvent | null = null;
+    let pending: CalloutPosition | null = null;
     let frame = 0;
     const sizes = new ResizeObserver(entries => {
       for (const entry of entries) {
@@ -44,7 +48,7 @@ export function MissionPlacementCursor({ label }: { label: string }) {
       callout.style.transform = `translate(${point.x + calloutWidth + 10 > width ? 'calc(-100% - 10px)' : '10px'}, ${point.y + calloutHeight + 10 > height ? 'calc(-100% - 10px)' : '10px'})`;
       wrapper.style.visibility = 'visible';
     };
-    const move = (event: MapMouseEvent) => {
+    const move = (event: CalloutPosition) => {
       pending = event;
       if (!frame) frame = requestAnimationFrame(render);
     };
@@ -54,15 +58,25 @@ export function MissionPlacementCursor({ label }: { label: string }) {
       pending = null;
       wrapper.style.visibility = 'hidden';
     };
-    map.on('mousemove', move);
-    map.on('mouseout', leave);
+    updateCallout.current = move;
+    if (!dragging) {
+      map.on('mousemove', move);
+      map.on('mouseout', leave);
+    }
     return () => {
-      cancelAnimationFrame(frame);
+      updateCallout.current = null;
+      leave();
       sizes.disconnect();
       map.off('mousemove', move);
       map.off('mouseout', leave);
     };
-  }, [map]);
+  }, [map, dragging]);
+
+  useEffect(() => {
+    if (!map || !waypoint) return;
+    const [lng, lat] = waypoint;
+    updateCallout.current?.({ point: map.project(waypoint), lngLat: { lng, lat } });
+  }, [map, waypoint]);
 
   return map ? createPortal(
     <div ref={position} aria-hidden='true' className='pointer-events-none invisible absolute top-0 left-0 z-70'>

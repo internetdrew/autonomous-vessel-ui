@@ -1,11 +1,11 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   createFleetInteractionStore,
   selectActiveVesselId,
   selectLockedVesselId,
   selectPlanningVesselId,
-} from '../src/lib/vessel/interactions.ts';
+} from '@/lib/vessel/interactions.ts';
 
 function setup() {
   const store = createFleetInteractionStore();
@@ -91,7 +91,7 @@ test('opening the planner atomically closes other surfaces before any route is c
   assert.equal(state().mapSettingsOpen, false);
   assert.equal(state().popoverVesselId, null);
   assert.equal(
-    state().missionPanel.locked,
+    state().missionPanel?.locked,
     false,
     'exclusive even on the type screen',
   );
@@ -105,7 +105,7 @@ test('opening the planner atomically closes other surfaces before any route is c
     { type: 'open-mission', vesselId: 'PV-02', planning: false },
     { type: 'filter-activity', filter: 'all' },
     { type: 'close-activity' },
-  ])
+  ] satisfies Parameters<typeof dispatch>[0][])
     assert.equal(dispatch(action), false);
   assert.equal(state(), exclusive);
   assert.equal(snapshots.length, 1, 'rejected and stale events do not notify');
@@ -127,4 +127,19 @@ test('planning from mission control is exclusive, while monitoring can coexist w
   dispatch({ type: 'mission-deployed', vesselId: 'SR-01' });
   assert.equal(dispatch({ type: 'open-activity', vesselId: 'PV-02' }), true);
   assert.equal(dispatch({ type: 'open-map-settings' }), true);
+});
+
+test('mobile vessel actions replace monitoring and activity while respecting the planning lock', () => {
+  const { dispatch, state } = setup();
+  dispatch({ type: 'open-mission', vesselId: 'SR-01', planning: false });
+  dispatch({ type: 'open-activity', vesselId: 'SR-01' });
+  dispatch({ type: 'open-actions', vesselId: 'PV-02', replaceSheets: true });
+  assert.equal(state().popoverVesselId, 'PV-02');
+  assert.equal(state().missionPanel, null);
+  assert.equal(state().activityPanel, null);
+
+  dispatch({ type: 'open-mission', vesselId: 'SR-01', planning: true });
+  const locked = state();
+  dispatch({ type: 'open-actions', vesselId: 'PV-02', replaceSheets: true });
+  assert.equal(state(), locked);
 });

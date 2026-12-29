@@ -1,7 +1,7 @@
-import { missionProgressPercent } from '../src/lib/vessel/mission.ts';
-import { test } from 'node:test';
+import type { Coordinate } from '@/lib/vessel/navigation';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createMissionDraft, createDeployment, addMissionWaypoint, missionDistance, distanceNm, canReviewMission, buildGridPlan, missionCoordinates, missionSpeedError, missionHasTurns, routeDirection } from '../src/lib/vessel/mission.ts';
+import { type MissionDraft, missionProgressPercent, createMissionDraft, createDeployment, addMissionWaypoint, missionDistance, distanceNm, canReviewMission, buildGridPlan, missionCoordinates, missionSpeedError, missionHasTurns, routeDirection } from '@/lib/vessel/mission.ts';
 
 test('distances use nautical miles and the short path across the antimeridian', () => {
   const degree = distanceNm([0, 0], [1, 0]);
@@ -11,13 +11,13 @@ test('distances use nautical miles and the short path across the antimeridian', 
 });
 
 test('route arrows follow leg order and take the short path across the dateline', () => {
-  for (const [to, heading] of [[[0, 1], 0], [[1, 0], 90], [[0, -1], 180], [[-1, 0], 270]]) {
+  for (const [to, heading] of [[[0, 1], 0], [[1, 0], 90], [[0, -1], 180], [[-1, 0], 270]] satisfies [Coordinate, number][]) {
     assert.equal(routeDirection([0, 0], to).heading, heading);
   }
   const dateline = routeDirection([179, 0], [-179, 0]);
   assert.deepEqual(dateline.coordinate, [-180, 0]);
   assert.equal(dateline.heading, 90);
-  const grid = { origin: [0.01, 0.01], center: [0, 0], width: 100, height: 200, spacing: 10, heading: 0 };
+  const grid = { origin: [0.01, 0.01], center: [0, 0], width: 100, height: 200, spacing: 10, heading: 0 } satisfies MissionDraft['grid'];
   const plan = buildGridPlan(grid);
   assert.deepEqual(plan.route, buildGridPlan({ ...grid, origin: null }).route);
   for (let i = 0; i < plan.route.length - 2; i += 2) {
@@ -28,23 +28,26 @@ test('route arrows follow leg order and take the short path across the dateline'
 });
 
 test('grid rotation sets the starting corner and sweep regardless of vessel position', () => {
-  const grid = { origin: [-0.01, -0.01], center: [0, 0], width: 100, height: 200, spacing: 10, heading: 0 };
+  const grid = { origin: [-0.01, -0.01], center: [0, 0], width: 100, height: 200, spacing: 10, heading: 0 } satisfies MissionDraft['grid'];
   for (const heading of [0, 180]) {
     const plan = buildGridPlan({ ...grid, heading });
     const [start, firstEnd] = plan.route;
+    const last = plan.route.at(-1);
+    assert.ok(last);
     if (heading === 0) {
       assert.ok(start[0] < 0 && start[1] < 0);
       assert.ok(firstEnd[1] > start[1]);
-      assert.ok(plan.route.at(-1)[0] > start[0]);
+      assert.ok(last[0] > start[0]);
     } else {
       assert.ok(start[0] > 0 && start[1] > 0);
       assert.ok(firstEnd[1] < start[1]);
-      assert.ok(plan.route.at(-1)[0] < start[0]);
+      assert.ok(last[0] < start[0]);
     }
-    const draft = { ...createMissionDraft(12), type: 'grid', grid: { ...grid, heading } };
-    for (const origin of [[-0.01, -0.01], [0.01, 0.01]]) {
+    const draft: MissionDraft = { ...createMissionDraft(12), type: 'grid', grid: { ...grid, heading } };
+    for (const origin of [[-0.01, -0.01], [0.01, 0.01]] satisfies Coordinate[]) {
       assert.deepEqual(buildGridPlan({ ...grid, heading, origin }).route, plan.route);
       const deployed = createDeployment(draft, origin);
+      assert.ok(deployed);
       assert.deepEqual(deployed.targets, plan.route);
       assert.deepEqual(deployed.origin, origin);
     }
@@ -52,7 +55,8 @@ test('grid rotation sets the starting corner and sweep regardless of vessel posi
 });
 
 test('drafts pin their origin and copy coordinates so moving telemetry cannot move a planned route', () => {
-  const position = [0, 0], point = [1, 0];
+  const position: Coordinate = [0, 0];
+  const point: Coordinate = [1, 0];
   const empty = createMissionDraft(12);
   const first = addMissionWaypoint(empty, position, point);
   position[0] = 20;
@@ -68,7 +72,7 @@ test('drafts pin their origin and copy coordinates so moving telemetry cannot mo
 test('empty routes, duplicate points, invalid coordinates and invalid speeds cannot produce reviewable missions', () => {
   const draft = createMissionDraft(12);
   assert.equal(canReviewMission(draft), false);
-  for (const point of [[0, 0], [NaN, 1], [0, 91]]) {
+  for (const point of [[0, 0], [NaN, 1], [0, 91]] satisfies Coordinate[]) {
     assert.equal(addMissionWaypoint(draft, [0, 0], point), draft);
   }
   const valid = addMissionWaypoint(draft, [0, 0], [1, 0]);
@@ -81,7 +85,7 @@ test('empty routes, duplicate points, invalid coordinates and invalid speeds can
 
 
 test('grid dimensions, spacing, and alternating passes rotate together around their center', () => {
-  const grid = { origin: null, center: [-70, 42], width: 100, height: 200, spacing: 10, heading: 0 };
+  const grid = { origin: null, center: [-70, 42], width: 100, height: 200, spacing: 10, heading: 0 } satisfies MissionDraft['grid'];
   const north = buildGridPlan(grid);
   assert.equal(north.error, null);
   assert.equal(north.passCount, 10);
@@ -117,13 +121,14 @@ test('grid dimensions, spacing, and alternating passes rotate together around th
   assert.equal(buildGridPlan({ ...grid, spacing: 20 }).passCount, 5);
   assert.equal(buildGridPlan({ ...grid, spacing: 200 }).passCount, 1);
   assert.equal(buildGridPlan({ ...grid, width: 200 }).passCount, 20);
-  assert.ok(Math.abs(distanceNm(...buildGridPlan({ ...grid, height: 400 }).route.slice(0, 2)) * 1852 - 400) < 0.01);
+  const [start, end] = buildGridPlan({ ...grid, height: 400 }).route;
+  assert.ok(Math.abs(distanceNm(start, end) * 1852 - 400) < 0.01);
 });
 
 test('invalid or excessive grid generation is rejected before review', () => {
   const draft = createMissionDraft(12);
-  const grid = { origin: [0, 0], center: [0.01, 0.01], width: 100, height: 100, spacing: 10, heading: 0 };
-  for (const change of [{ spacing: null }, { spacing: 0 }, { width: 1000, spacing: 1 }, { heading: 360 }, { heading: null }, { width: 1 }, { height: null }, { width: Infinity }, { height: 20001 }, { center: [NaN, 0] }, { center: [0, 86] }]) {
+  const grid = { origin: [0, 0], center: [0.01, 0.01], width: 100, height: 100, spacing: 10, heading: 0 } satisfies MissionDraft['grid'];
+  for (const change of [{ spacing: null }, { spacing: 0 }, { width: 1000, spacing: 1 }, { heading: 360 }, { heading: null }, { width: 1 }, { height: null }, { width: Infinity }, { height: 20001 }, { center: [NaN, 0] }, { center: [0, 86] }] satisfies Partial<MissionDraft['grid']>[]) {
     const invalidGrid = { ...grid, ...change };
     assert.ok(buildGridPlan(invalidGrid).error);
     assert.equal(canReviewMission({ ...draft, type: 'grid', grid: invalidGrid }), false);
@@ -138,13 +143,13 @@ test('invalid or excessive grid generation is rejected before review', () => {
 
 test('turn-speed validation applies to both mission types and switching retains each geometry', () => {
   const waypoint = addMissionWaypoint(createMissionDraft(12), [0, 0], [0.01, 0]);
-  const grid = { origin: [0, 0], center: [0.01, 0.01], width: 100, height: 100, spacing: 10, heading: 90 };
+  const grid = { origin: [0, 0], center: [0.01, 0.01], width: 100, height: 100, spacing: 10, heading: 90 } satisfies MissionDraft['grid'];
   const combined = { ...waypoint, grid };
   assert.deepEqual(missionCoordinates(combined), [[0, 0], [0.01, 0]]);
-  const activeGrid = { ...combined, type: 'grid' };
+  const activeGrid: MissionDraft = { ...combined, type: 'grid' };
   assert.ok(missionCoordinates(activeGrid).length > 3);
   assert.deepEqual(missionCoordinates({ ...activeGrid, type: 'waypoint' }), missionCoordinates(waypoint));
-  for (const type of ['waypoint', 'grid']) {
+  for (const type of ['waypoint', 'grid'] as const) {
     for (const turnSpeed of [null, 0, -1, 13, Infinity]) {
       const invalid = { ...combined, type, turnSpeed };
       assert.ok(missionSpeedError(invalid));
@@ -156,13 +161,13 @@ test('turn-speed validation applies to both mission types and switching retains 
 
 
 test('turn controls follow the route geometry, including duplicate and dateline points', () => {
-  const draft = { ...createMissionDraft(12), origin: [0, 0], waypoints: [[0, 1]] };
+  const draft: MissionDraft = { ...createMissionDraft(12), origin: [0, 0], waypoints: [[0, 1]] };
   assert.equal(missionHasTurns(draft), false);
   assert.equal(missionHasTurns({ ...draft, waypoints: [[0, 1], [0, 2]] }), false);
   assert.equal(missionHasTurns({ ...draft, waypoints: [[0, 1], [1, 1]] }), true);
   assert.equal(missionHasTurns({ ...draft, waypoints: [[0, 0], [0, 1]] }), false);
   assert.equal(missionHasTurns({ ...draft, origin: [179, 0], waypoints: [[-180, 0], [-179, 0]] }), false);
-  const grid = { ...draft, type: 'grid', grid: { origin: [0, -0.01], center: [0, 0], width: 200, height: 200, spacing: 100, heading: 0 } };
+  const grid: MissionDraft = { ...draft, type: 'grid', grid: { origin: [0, -0.01], center: [0, 0], width: 200, height: 200, spacing: 100, heading: 0 } };
   assert.equal(missionHasTurns(grid), true);
 });
 

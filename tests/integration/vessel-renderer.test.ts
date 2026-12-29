@@ -1,88 +1,93 @@
-import { test } from 'node:test';
+// @vitest-environment jsdom
+
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-import ts from 'typescript';
+import { createVesselRenderer } from '@/components/vessel/renderer';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import * as navigation from '../src/lib/vessel/navigation.ts';
-import { createVesselSimulation } from '../src/lib/vessel/simulation.ts';
-import { createMissionDraft } from '../src/lib/vessel/mission.ts';
+import type { FeatureCollection, LineString } from 'geojson';
+import type { LineLayerSpecification, GeoJSONSourceSpecification } from 'maplibre-gl';
+import * as navigation from '@/lib/vessel/navigation.ts';
+import { createVesselSimulation } from '@/lib/vessel/simulation.ts';
+import { createMissionDraft } from '@/lib/vessel/mission.ts';
+
+type RouteData = FeatureCollection<LineString>;
+type RouteSource = {
+  specification: GeoJSONSourceSpecification & { data: RouteData };
+  data: RouteData;
+  writes: number;
+  setData: (data: RouteData) => Promise<void>;
+};
 
 test('boat, rings, trail, and camera render one authoritative frame without a default route', async () => {
-  const elements = [], markers = [], listeners = new Map(), sources = new Map(), layers = new Map();
-  class Element {
-    style = {};
-    classList = { add() {} };
-    attributes = {};
-    children = [];
-    removed = false;
-    constructor(tag) { this.tag = tag; elements.push(this); }
-    append(...children) { this.children.push(...children); }
-    setAttribute(key, value) { this.attributes[key] = value; }
-    getAttribute(key) { return this.attributes[key]; }
-    querySelectorAll() { return []; }
-    remove() { this.removed = true; }
-  }
+  const markers: Marker[] = [];
+  const listeners = new Map<string, Set<() => void>>();
+  const sources = new Map<string, RouteSource>();
+  const layers = new Map<string, LineLayerSpecification>();
   class Marker {
-    constructor(options) { this.element = options.element; markers.push(this); }
-    setLngLat(position) { this.position = position; return this; }
-    setRotation(heading) { this.heading = heading; return this; }
-    addTo() { return this; }
-    remove() { this.removed = true; }
+    element: HTMLElement;
+    position?: navigation.Coordinate;
+    heading?: number;
+    removed?: boolean;
+
+    constructor({ element }: { element: HTMLElement }) {
+      this.element = element;
+      markers.push(this);
+    }
+    getElement() { return this.element; }
+    setLngLat(position: navigation.Coordinate) { this.position = position; return this; }
+    setRotation(heading: number) { this.heading = heading; return this; }
+    addTo() { document.body.append(this.element); return this; }
+    remove() { this.removed = true; this.element.remove(); }
   }
-  const errors = [];
+  const errors: Error[] = [];
   let rejectUpdates = false;
   let cameraWrites = 0;
   let camera = navigation.INITIAL_CENTER;
-  const emit = name => { for (const callback of listeners.get(name) ?? []) callback(); };
+  const emit = (name: string) => { for (const callback of listeners.get(name) ?? []) callback(); };
   const map = {
-    jumpTo({ center }) { cameraWrites++; camera = center; emit('move'); },
+    jumpTo({ center }: { center: navigation.Coordinate }) { cameraWrites++; camera = center; emit('move'); },
     getCenter: () => ({ lng: camera[0], lat: camera[1] }),
-    fire: (name, event) => { if (name === 'error') errors.push(event.error); },
+    fire: (name: string, event: { error: Error }) => { if (name === 'error') errors.push(event.error); },
     getZoom: () => 12.5,
-    addSource(id, specification) {
-      sources.set(id, { specification, writes: 0, data: structuredClone(specification.data), setData(data) {
+    addSource(id: string, specification: RouteSource['specification']) {
+      sources.set(id, { specification, writes: 0, data: structuredClone(specification.data), setData(data: RouteData) {
         this.data = structuredClone(data); this.writes++; return rejectUpdates ? Promise.reject(new Error('Worker failed')) : Promise.resolve();
       } });
     },
-    getSource: id => sources.get(id),
-    removeSource(id) { assert.ok(![...layers.values()].some(layer => layer.source === id)); sources.delete(id); },
-    addLayer(layer) { layers.set(layer.id, layer); },
-    getLayer: id => layers.get(id),
-    removeLayer: id => layers.delete(id),
-    on(name, callback) { const group = listeners.get(name) ?? new Set(); group.add(callback); listeners.set(name, group); },
-    off(name, callback) { listeners.get(name)?.delete(callback); },
+    getSource: (id: string) => sources.get(id),
+    removeSource(id: string) { assert.ok(![...layers.values()].some(layer => layer.source === id)); sources.delete(id); },
+    addLayer(layer: LineLayerSpecification) { layers.set(layer.id, layer); },
+    getLayer: (id: string) => layers.get(id),
+    removeLayer: (id: string) => layers.delete(id),
+    on(name: string, callback: () => void) { const group = listeners.get(name) ?? new Set(); group.add(callback); listeners.set(name, group); },
+    off(name: string, callback: () => void) { listeners.get(name)?.delete(callback); },
   };
-  const exports = {};
-  const code = ts.transpileModule(fs.readFileSync('src/components/vessel/renderer.ts', 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
-  }).outputText;
-  vm.runInNewContext(code, {
-    exports,
-    require: name => {
-      if (name === '@/lib/vessel/navigation') return navigation;
-      throw new Error(`Unexpected runtime import: ${name}`);
-    },
-    document: { createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag) },
-  });
   let now = 0, next = 0;
-  const scheduled = new Map();
+  const scheduled = new Map<number, FrameRequestCallback>();
   const simulation = createVesselSimulation({ now: () => now, request: callback => { scheduled.set(++next, callback); return next; }, cancel: id => scheduled.delete(id) });
   let pans = 0;
-  const vesselMarker = new Marker({ element: new Element('mapcn-marker') });
-  const renderer = exports.createVesselRenderer(map, { Marker }, simulation,
-    { marker: vesselMarker },
+  const vesselMarker = new Marker({ element: document.createElement('div') });
+  const renderer = createVesselRenderer(map as unknown as Parameters<typeof createVesselRenderer>[0], { Marker } as unknown as Parameters<typeof createVesselRenderer>[1], simulation,
+    { marker: vesselMarker as unknown as import('maplibre-gl').Marker },
     { follow: true, showRangeRings: true }, () => pans++);
   assert.equal([...layers.values()].some(layer => layer.id.endsWith('-route')), false, 'no default waypoint route');
   const tail = [...layers.values()].find(layer => layer.id.endsWith('-tail'));
+  assert.ok(tail);
   const live = sources.get(tail.source);
-  const history = [...sources].find(([id]) => id.endsWith('-history'))[1];
-  const future = [...sources].find(([id]) => id.endsWith('-future'))[1];
+  const history = [...sources].find(([id]) => id.endsWith('-history'))?.[1];
+  const future = [...sources].find(([id]) => id.endsWith('-future'))?.[1];
+  assert.ok(live && history && future);
   const historyLayer = [...layers.values()].find(layer => layer.id.endsWith('-history-line'));
   const remainingLayer = [...layers.values()].find(layer => layer.id.endsWith('-remaining'));
-  assert.notEqual(historyLayer.paint['line-color'], remainingLayer.paint['line-color'], 'travelled and upcoming paths use distinct colors');
-  assert.deepEqual(Array.from(historyLayer.paint['line-dasharray']), [2, 3], 'travelled path is dashed');
-  assert.equal(elements.some(element => element.tag === 'line' || element.tag === 'polyline'), false, 'no SVG route or trail');
+  const futureLayer = [...layers.values()].find(layer => layer.source.endsWith('-future'));
+  assert.ok(historyLayer?.paint && remainingLayer?.paint && tail.paint && futureLayer?.paint);
+  assert.equal(historyLayer.paint['line-color'], remainingLayer.paint['line-color'], 'travelled and upcoming paths share route teal');
+  assert.equal(tail.paint['line-color'], historyLayer.paint['line-color'], 'the live tip matches the travelled line');
+  assert.equal(historyLayer.paint['line-dasharray'], undefined, 'travelled path is solid');
+  assert.equal(tail.paint['line-dasharray'], undefined, 'live travelled tip is solid');
+  assert.deepEqual(remainingLayer.paint['line-dasharray'], [3, 2], 'current leg ahead is dashed');
+  assert.deepEqual(futureLayer.paint['line-dasharray'], [3, 2], 'future legs are dashed');
+  assert.equal(document.querySelector('svg line, svg polyline') !== null, false, 'no SVG route or trail');
   const initialCameraWrites = cameraWrites;
   renderer.setOptions({ follow: true, showRangeRings: true });
   assert.equal(cameraWrites, initialCameraWrites, 'unchanged center does not trigger camera events');
@@ -108,6 +113,7 @@ test('boat, rings, trail, and camera render one authoritative frame without a de
   assert.equal(simulation.getSnapshot(), oldUI, 'UI did not tick');
   assert.equal(markers[0].position, simulation.getFrame().position);
   assert.equal(vesselMarker.heading, simulation.getFrame().heading, 'hull heading matches live movement');
+  assert.ok(Number(vesselMarker.element.style.getPropertyValue('--wake-opacity')) > 0, 'wake is visible underway');
   assert.equal(markers[1].position, simulation.getFrame().position);
   assert.equal(camera, simulation.getFrame().position);
   assert.deepEqual(live.data.features[0].geometry.coordinates.at(-1), simulation.getFrame().position, 'trail tip uses live frame');
@@ -123,7 +129,7 @@ test('boat, rings, trail, and camera render one authoritative frame without a de
   const pendingBefore = [...scheduled.keys()];
   renderer.setOptions({ follow: false, showRangeRings: false });
   assert.deepEqual([...scheduled.keys()], pendingBefore, 'display toggles do not restart simulation');
-  assert.equal(markers[1].element.children[0].attributes['data-visible'], 'false');
+  assert.equal(markers[1].element.children[0].getAttribute('data-visible'), 'false');
   const writesBeforePan = live.writes;
   camera = [camera[0] + 0.01, camera[1]];
   emit('move');
@@ -161,7 +167,7 @@ test('boat, rings, trail, and camera render one authoritative frame without a de
   assert.equal(vesselMarker.removed, undefined, 'mapcn retains ownership of its marker');
   assert.equal(markers[1].removed, true, 'renderer removes only its own markers');
   assert.ok([...listeners.values()].every(group => group.size === 0));
-  assert.ok(elements.filter(element => element.tag === 'svg').every(element => element.removed || markers.some(marker => marker.element.children.includes(element))));
+  assert.equal(document.body.querySelector('svg'), null);
   rejectUpdates = false;
   // The mapcn isLoaded effect tears down before setStyle and reattaches once
   // the replacement style loads. Recreate against the same simulation/marker.
@@ -169,11 +175,13 @@ test('boat, rings, trail, and camera render one authoritative frame without a de
   simulation.deploy({ ...createMissionDraft(12), origin: navigation.INITIAL_CENTER, waypoints: [navigation.WAYPOINT] });
   simulation.setPlaying(true);
   step();
-  const replacement = exports.createVesselRenderer(map, { Marker }, simulation,
-    { marker: vesselMarker }, { follow: false, showRangeRings: true }, () => pans++);
+  const replacement = createVesselRenderer(map as unknown as Parameters<typeof createVesselRenderer>[0], { Marker } as unknown as Parameters<typeof createVesselRenderer>[1], simulation,
+    { marker: vesselMarker as unknown as import('maplibre-gl').Marker }, { follow: false, showRangeRings: true }, () => pans++);
   assert.equal(layers.size, 5, 'trail and remaining-route layers recreated after a style swap');
   const replacementTail = [...layers.values()].find(layer => layer.id.endsWith('-tail'));
+  assert.ok(replacementTail);
   const replacementLive = sources.get(replacementTail.source);
+  assert.ok(replacementLive);
   assert.deepEqual(replacementLive.data.features[0].geometry.coordinates[1], simulation.getFrame().position, 'restores current position, not initial position');
   replacement.destroy();
   assert.equal(layers.size, 0);

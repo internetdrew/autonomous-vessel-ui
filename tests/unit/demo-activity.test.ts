@@ -1,10 +1,10 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createDemoActivity } from '../src/lib/vessel/demo-activity.ts';
-import { FLEET_DEFINITIONS } from '../src/lib/vessel/fleet-definitions.ts';
-import { createVesselSimulation } from '../src/lib/vessel/simulation.ts';
-import { createMissionDraft } from '../src/lib/vessel/mission.ts';
-import { destinationFrom } from '../src/lib/vessel/navigation.ts';
+import { createDemoActivity } from '@/lib/vessel/demo-activity.ts';
+import { FLEET_DEFINITIONS } from '@/lib/vessel/fleet-definitions.ts';
+import { createVesselSimulation } from '@/lib/vessel/simulation.ts';
+import { createMissionDraft } from '@/lib/vessel/mission.ts';
+import { destinationFrom } from '@/lib/vessel/navigation.ts';
 
 test('demo fleet starts with ten historical activities and remains idle at its initial positions', () => {
   const now = 1_800_000_000_000;

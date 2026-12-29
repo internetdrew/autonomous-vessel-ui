@@ -27,8 +27,8 @@ export function GridMissionRoute({ id, origin, route, showLines = true, progress
   if (!start || !end) return null;
 
   return <>
-    {showLines && transit.length > 0 && <MapRoute id={`${id}-transit`} coordinates={transit} color='#5ea8a3' width={1.5} opacity={0.65} dashArray={[3, 3]} interactive={false} />}
-    {showLines && <MapRoute id={`${id}-survey`} coordinates={route} color='#14b8a6' width={2} opacity={1} interactive={false} />}
+    {showLines && transit.length > 0 && <MapRoute id={`${id}-transit`} coordinates={transit} color='#5ea8a3' width={1.5} opacity={0.65} dashArray={[3, 3]} />}
+    {showLines && <MapRoute id={`${id}-survey`} coordinates={route} color='#14b8a6' width={2} opacity={1} />}
     {directions.filter(cue => !progress || cue.targetIndex > progress.targetIndex || (cue.targetIndex === progress.targetIndex && progress.remaining > cue.length / 2)).map(({ key, coordinate, heading }) => (
       <MapMarker key={key} longitude={coordinate[0]} latitude={coordinate[1]} rotation={heading} rotationAlignment='map' pitchAlignment='map'>
         <MarkerContent className='pointer-events-none'>

@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { placeVesselLabel, relativeLabelRect } from '../src/lib/vessel/label-placement.ts';
+import { placeVesselLabel, relativeLabelRect } from '@/lib/vessel/label-placement.ts';
 const hull = { x: 100, y: 100, width: 80, height: 40 };
 const size = { width: 64, height: 28 };
 const viewport = { width: 500, height: 400 };
@@ -27,7 +27,7 @@ test('identity remains inside the viewport at a map edge', () => {
 });
 
 test('identity searches further when all four adjacent placements are blocked', () => {
-  const blockers = ['below', 'above', 'right', 'left'].map(side => placeVesselLabel(hull, size, viewport, [], side));
+  const blockers = (['below', 'above', 'right', 'left'] as const).map(side => placeVesselLabel(hull, size, viewport, [], side));
   const label = placeVesselLabel(hull, size, viewport, [hull, ...blockers]);
   assert.ok(!blockers.some(blocker => Math.abs(label.x - blocker.x) < size.width && Math.abs(label.y - blocker.y) < size.height));
 });

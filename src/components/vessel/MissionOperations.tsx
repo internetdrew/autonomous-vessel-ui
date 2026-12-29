@@ -5,49 +5,55 @@ import {
   CONFIRM_DESTRUCTIVE_CLASS,
 } from '@/components/ConfirmationStyles';
 import { TextSwap } from '@/components/TextSwap';
-import { useRef } from 'react';
-import type { RefObject } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { AlertDialog } from '@base-ui/react/alert-dialog';
+import { PANEL_ACTION_INSET_CLASS, PanelPrimaryAction } from '@/components/PanelAction';
 import { Button } from '@base-ui/react/button';
+import { Toast } from '@base-ui/react/toast';
 import { useMap } from '@/components/ui/map';
+import { useFleetInteractions } from '@/lib/vessel/use-interactions';
 import type { VesselFrame } from '@/lib/vessel/simulation';
 import type { Vessel } from '@/lib/vessel/vessel';
 import { isMissionInProgress } from '@/lib/vessel/vessel';
 
+export const MISSION_SECONDARY_ACTION_CLASS = `flex min-h-8 cursor-pointer items-center ${PANEL_ACTION_INSET_CLASS} px-2 text-cta font-medium hover:bg-list-row-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white pointer-coarse:min-h-11`;
+
 export function MissionOperations({
   vessel,
   snapshot,
-  terminalFocus,
-  compact = false,
+  speedAction,
 }: {
-  compact?: boolean;
   vessel: Vessel;
   snapshot: VesselFrame;
-  terminalFocus?: RefObject<HTMLElement | null>;
+  speedAction: ReactNode;
 }) {
   const { map } = useMap();
+  const interactions = useFleetInteractions();
+  const { add } = Toast.useToastManager();
   const keepMissionButton = useRef<HTMLButtonElement | null>(null);
   const abortButton = useRef<HTMLButtonElement | null>(null);
   return (
     <AlertDialog.Root>
-      <div className={compact ? 'grid grid-cols-[1.5fr_1fr] gap-2 [&>button]:min-h-11' : 'flex flex-col gap-2'}>
-        <Button
+      <div className='flex flex-col gap-2'>
+        <PanelPrimaryAction
           aria-label={snapshot.playing ? 'Pause mission' : 'Resume mission'}
           onClick={() =>
             vessel.simulation.setPlaying(!vessel.simulation.getFrame().playing)
           }
-          className='mission-cta inline-flex min-h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-neutral-100 px-3 py-2 text-xs font-semibold text-neutral-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
+          className={`py-3 gap-2 ${PANEL_ACTION_INSET_CLASS}`}
         >
           <TextSwap text={snapshot.playing ? 'Pause mission' : 'Resume mission'} />
-        </Button>
-        <AlertDialog.Trigger
-          ref={abortButton}
-          render={<Button />}
-          aria-label='Abort mission'
-          className='mission-cta flex min-h-9 w-full cursor-pointer items-center justify-center rounded-md border border-[#b86b6b38] bg-[#b84c4c15] px-3 py-2 text-xs font-medium text-[#f1b9b5] hover:border-[#ce7c7c88] hover:bg-[#b84c4c25] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f0aba7]'
-        >
-          Abort mission
-        </AlertDialog.Trigger>
+        </PanelPrimaryAction>
+        <div className='flex flex-wrap items-center justify-between gap-x-3'>
+          {speedAction}
+          <AlertDialog.Trigger
+            ref={abortButton}
+            render={<Button />}
+            className={`${MISSION_SECONDARY_ACTION_CLASS} text-destructive`}
+          >
+            Abort mission
+          </AlertDialog.Trigger>
+        </div>
       </div>
       <AlertDialog.Portal container={map?.getContainer()}>
         <AlertDialog.Backdrop className={CONFIRM_BACKDROP_CLASS} />
@@ -57,7 +63,7 @@ export function MissionOperations({
             finalFocus={() =>
               isMissionInProgress(vessel.simulation.getFrame())
                 ? abortButton.current
-                : (terminalFocus?.current ?? map?.getCanvas() ?? false)
+                : false
             }
             className={CONFIRM_POPUP_CLASS}
           >
@@ -68,7 +74,7 @@ export function MissionOperations({
               The vessel will stop at its current position and the remaining
               route will be discarded.
             </AlertDialog.Description>
-            <div className='mt-6 flex justify-end gap-2'>
+            <div className='mt-panel-action-gap flex justify-end gap-2'>
               <AlertDialog.Close
                 ref={keepMissionButton}
                 render={<Button />}
@@ -78,10 +84,16 @@ export function MissionOperations({
               </AlertDialog.Close>
               <AlertDialog.Close
                 render={<Button />}
-                onClick={() => vessel.simulation.abort()}
+                onClick={() => {
+                  if (!vessel.simulation.abort()) return;
+                  interactions.dispatch({ type: 'close-mission' });
+                  add({
+                    title: <><span className='font-geist-mono'>{vessel.id}</span> mission aborted</>,
+                  });
+                }}
                 className={CONFIRM_DESTRUCTIVE_CLASS}
               >
-                Abort mission
+                Yes, abort
               </AlertDialog.Close>
             </div>
           </AlertDialog.Popup>

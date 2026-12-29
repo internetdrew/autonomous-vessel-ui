@@ -1,4 +1,4 @@
-import { TextSwap } from '@/components/TextSwap';
+import { NavigationTooltip, NavigationTooltipProvider } from '@/components/NavigationTooltip';
 import { WaypointCoordinateTooltip } from './WaypointCoordinateTooltip';
 import {
   CONFIRM_BACKDROP_CLASS,
@@ -6,10 +6,10 @@ import {
   CONFIRM_CANCEL_CLASS,
   CONFIRM_DESTRUCTIVE_CLASS,
 } from '@/components/ConfirmationStyles';
+import { MissionSpeedSummary } from './MissionSpeedSummary';
 import { MissionSpeedFields } from './MissionSpeedFields';
 import { NumberPopIn } from '@/components/NumberPopIn';
-import { CLOSE_BUTTON_CLASS } from '@/components/CloseButton';
-import { getVesselIdentity } from '@/lib/vessel/vessel';
+import { MissionPanelHeader } from './MissionPanelHeader';
 import {
   useCallback,
   useEffect,
@@ -21,15 +21,15 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'motion/react';
+import { PanelPrimaryAction } from '@/components/PanelAction';
 import { Button } from '@base-ui/react/button';
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import { Drawer } from '@base-ui/react/drawer';
 import {
-  ArrowUpLeft,
   ChevronRight,
   Grid2X2,
-  Map as MapIcon,
   Route,
+  Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { MapMouseEvent } from 'maplibre-gl';
@@ -64,7 +64,7 @@ export type MissionPlanningStep = 'type' | 'route' | 'speeds';
 const ROUTE_PLANNING_ZOOM = 11;
 
 const secondaryButton =
-  'inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-xs hover:bg-white/[0.08] focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40';
+  'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border py-3 px-3 text-cta hover:bg-list-row-hover focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40';
 const missionTypes = [
   {
     value: 'waypoint',
@@ -107,9 +107,14 @@ export function MissionPlanner({
 }) {
   const { map } = useMap();
   const reduceMotion = useReducedMotion();
+  const [animateBackEntrance, setAnimateBackEntrance] = useState(false);
   const [newWaypoint, setNewWaypoint] = useState<Coordinate | null>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const lastWaypointRow = useRef<HTMLLIElement>(null);
+  const revealAddedWaypoint = useRef(false);
   const attachScrollArea = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
+    scrollArea.current = element;
     const alignPadding = () => {
       const gutter = (element.offsetWidth - element.clientWidth) / 2;
       element.style.setProperty('--drawer-scrollbar-inset', `${gutter}px`);
@@ -117,24 +122,52 @@ export function MissionPlanner({
     alignPadding();
     const observer = new ResizeObserver(alignPadding);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      scrollArea.current = null;
+    };
   }, []);
   const speedErrorId = useId();
-  const [draggingWaypoint, setDraggingWaypoint] = useState<number | null>(null);
+  const [draggingWaypoint, setDraggingWaypoint] = useState<{ index: number; coordinate: Coordinate } | null>(null);
   const [editing, setEditing] = useState(
     step === 'route' && (draft.type === 'waypoint' || !draft.grid.center),
   );
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [clearedWaypoints, setClearedWaypoints] = useState<MissionDraft['waypoints'] | null>(null);
+  const undoWaypoint = useRef<HTMLButtonElement>(null);
   const [waypointRevision, setWaypointRevision] = useState(0);
   const discardConfirmed = useRef(false);
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const keepPlanningButton = useRef<HTMLButtonElement | null>(null);
   const [deploymentError, setDeploymentError] = useState<string | null>(null);
   const placingWaypoints = step === 'route' && draft.type === 'waypoint';
+  const waypointCount = draft.waypoints.length;
+  useEffect(() => {
+    if (!placingWaypoints || !revealAddedWaypoint.current) return;
+    // Let the drawer apply its measured height before checking the scroll area.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        revealAddedWaypoint.current = false;
+        const area = scrollArea.current;
+        const row = lastWaypointRow.current;
+        if (!area?.clientHeight || !row) return;
+        const bottom = row.offsetTop + row.offsetHeight;
+        if (bottom > area.scrollTop + area.clientHeight) {
+          area.scrollTo({ top: bottom - area.clientHeight, behavior: reduceMotion ? 'instant' : 'smooth' });
+        }
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [placingWaypoints, reduceMotion, waypointRevision]);
+  const undoLabel = clearedWaypoints ? 'Restore cleared route' : 'Undo last waypoint';
   const placingGrid = step === 'route' && draft.type === 'grid' && editing;
   const placingOnMap = placingWaypoints || placingGrid;
   const gridPlan = useMemo(() => buildGridPlan(draft.grid), [draft.grid]);
   const coordinates = useMemo(() => missionCoordinates(draft), [draft]);
+  // The route previews the drag while the marker and saved draft keep their own positions.
+  const previewCoordinates = useMemo(() => placingWaypoints && draggingWaypoint
+    ? coordinates.map((point, index) => index === draggingWaypoint.index + 1 ? draggingWaypoint.coordinate : point)
+    : coordinates, [coordinates, draggingWaypoint, placingWaypoints]);
   const distance = useMemo(() => missionDistance(draft), [draft]);
   const speedError = missionSpeedError(draft, vessel.simulation.maxSpeed);
   const hasRoute = coordinates.length > 1;
@@ -179,7 +212,9 @@ export function MissionPlanner({
     if (draft.type === 'waypoint') {
       const next = addMissionWaypoint(draft, position, point);
       if (next !== draft) {
-        setNewWaypoint(next.waypoints[next.waypoints.length - 1]);
+        revealAddedWaypoint.current = true;
+        setClearedWaypoints(null);
+        setNewWaypoint(reduceMotion ? null : next.waypoints[next.waypoints.length - 1]);
         setWaypointRevision(current => current + 1);
         onDraftChange(next);
       }
@@ -280,6 +315,14 @@ export function MissionPlanner({
   };
   const routeReady =
     hasRoute && (draft.type !== 'grid' || (!gridPlan.error && !editing));
+  const emptyWaypointList = placingWaypoints && waypointCount === 0;
+  const estimateReveal = {
+    initial: reduceMotion ? false as const : { opacity: 0, y: 3, filter: 'blur(2px)' },
+    animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
+    transition: { duration: reduceMotion ? 0 : 0.15, ease: 'easeOut' as const },
+  };
+
+  const waypointActionClass = 'grid size-panel-icon cursor-pointer place-items-center rounded-md text-neutral-400 hover:bg-list-row-hover hover:text-neutral-100 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent';
 
   return (
     <>
@@ -288,7 +331,7 @@ export function MissionPlanner({
         map &&
         createPortal(
           <div className='pointer-events-none absolute top-4 right-120 left-4 z-50 flex justify-center'>
-            <div className='max-w-full rounded-xl border border-white/15 bg-neutral-900 px-4 py-3 text-neutral-100 shadow-md'>
+            <div className='max-w-full rounded-xl border border-white/15 bg-neutral-900 p-panel-content text-neutral-100 shadow-md'>
               <p role='status' className='text-sm font-medium'>
                 Click the map to place the center of your grid.
               </p>
@@ -298,7 +341,8 @@ export function MissionPlanner({
         )}
       {isOpen && placingOnMap && (
         <MissionPlacementCursor
-          label={placingGrid ? 'Place grid center' : 'Place waypoint'}
+          label={placingGrid ? 'Place grid center' : draggingWaypoint ? 'Move waypoint' : 'Place waypoint'}
+          waypoint={placingWaypoints ? draggingWaypoint?.coordinate : undefined}
         />
       )}
       {isOpen && draft.type === 'grid' && gridPlan.boundary.length > 0 && (
@@ -324,7 +368,7 @@ export function MissionPlanner({
       {draft.type === 'waypoint' && (
         <WaypointMissionRoute
           id={`mission-draft-${vessel.id}`}
-          coordinates={coordinates}
+          coordinates={previewCoordinates}
           revision={waypointRevision}
           visible={isOpen}
         />
@@ -337,7 +381,8 @@ export function MissionPlanner({
             longitude={point[0]}
             latitude={point[1]}
             draggable={step === 'route'}
-            onDragStart={() => setDraggingWaypoint(index)}
+            onDragStart={({ lng, lat }) => setDraggingWaypoint({ index, coordinate: [lng, lat] })}
+            onDrag={({ lng, lat }) => setDraggingWaypoint({ index, coordinate: [lng, lat] })}
             onDragEnd={({ lng, lat }) => {
               setDraggingWaypoint(null);
               update({
@@ -366,11 +411,6 @@ export function MissionPlanner({
                     visualDuration: 0.2,
                     bounce: 0,
                   }}
-                  onAnimationComplete={() =>
-                    setNewWaypoint(current =>
-                      current === point ? null : current,
-                    )
-                  }
                   className='flex size-6 items-center justify-center rounded-full border-2 border-white bg-teal-600 text-[10px] font-medium text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-100'
                 >
                   {index + 1}
@@ -397,82 +437,97 @@ export function MissionPlanner({
           </MapMarker>
         )}
 
-      <header className={`shrink-0 px-5 pt-5 ${mobile && step === 'speeds' ? 'pb-1' : 'pb-3'}`}>
-        {mobile && step === 'speeds' ? (
-          <div className='flex min-h-11 items-center gap-2 pr-11'>
-            <Drawer.Title className='text-base font-medium'>Set speeds</Drawer.Title>
-            <Drawer.Description className='text-xs text-neutral-400'>{vessel.id}</Drawer.Description>
-          </div>
-        ) : (
-          <>
-        <Drawer.Description className='mb-2 pr-8 text-xs tracking-wide text-muted-foreground'>
-          {getVesselIdentity(vessel)}
-        </Drawer.Description>
-        <Drawer.Title className='pr-8 text-lg font-medium'>
-          {step === 'speeds'
-            ? 'Set mission speeds'
-            : placingWaypoints
-              ? 'Plan a waypoint route'
-              : 'Plan a mission'}
-        </Drawer.Title>
-          </>
-        )}
-
+      <MissionPanelHeader
+        vessel={vessel}
+        title={step === 'speeds' ? 'Set mission speeds' : placingWaypoints ? 'Plan a waypoint route' : 'Plan a mission'}
+        showMaxSpeed={step === 'speeds'}
+        closeRef={closeButton}
+        closeLabel='Close mission planner'
+        back={step === 'type' ? undefined : {
+          animateEntrance: animateBackEntrance,
+          label: step === 'speeds' ? 'Back to route' : 'Back to mission type',
+          onClick: () => {
+            closeButton.current?.focus({ preventScroll: true });
+            if (step === 'speeds') editRoute();
+            else {
+              setEditing(false);
+              setStep('type');
+            }
+          },
+        }}
+      >
         {placingWaypoints && (
-          <p className='mt-2 text-xs leading-relaxed text-neutral-400 sm:hidden'>
-            <TextSwap
-              className='w-full justify-start! whitespace-normal!'
-              text={
-                draft.waypoints.length === 0
-                  ? 'Tap the map to add waypoints.'
-                  : 'Tap to add another waypoint. Pull up to review when done.'
-              }
-            />
-          </p>
+          <div className='mt-2 flex items-center justify-between gap-2'>
+            <p role='status' className='text-xs leading-relaxed text-neutral-400 tabular-nums'>
+              <NumberPopIn value={String(waypointCount)} /> {waypointCount === 1 ? 'waypoint' : 'waypoints'}
+              {waypointCount === 0 && clearedWaypoints && <span className='sr-only'>. Route cleared. Undo to restore.</span>}
+            </p>
+            <NavigationTooltipProvider delay={350}>
+              <div className='flex shrink-0 gap-1'>
+                <NavigationTooltip label={undoLabel} side='bottom'>
+                  <Button
+                    ref={undoWaypoint}
+                    data-base-ui-swipe-ignore
+                    aria-label={undoLabel}
+                    aria-disabled={!waypointCount && !clearedWaypoints}
+                    className={waypointActionClass}
+                    onClick={() => {
+                      if (!waypointCount && !clearedWaypoints) return;
+                      update({ waypoints: clearedWaypoints ?? draft.waypoints.slice(0, -1) });
+                      setClearedWaypoints(null);
+                    }}
+                  >
+                    <Undo2 aria-hidden='true' className='size-3.5' />
+                  </Button>
+                </NavigationTooltip>
+                <NavigationTooltip label='Clear all waypoints' side='bottom'>
+                  <Button
+                    aria-label='Clear all waypoints'
+                    data-base-ui-swipe-ignore
+                    aria-disabled={!waypointCount}
+                    className={waypointActionClass}
+                    onClick={() => {
+                      if (!waypointCount) return;
+                      undoWaypoint.current?.focus({ preventScroll: true });
+                      setClearedWaypoints(draft.waypoints);
+                      update({ waypoints: [] });
+                    }}
+                  >
+                    <Trash2 aria-hidden='true' className='size-3.5' />
+                  </Button>
+                </NavigationTooltip>
+              </div>
+            </NavigationTooltipProvider>
+          </div>
         )}
 
-        <Drawer.Close
-          ref={closeButton}
-          aria-label='Close mission planner'
-          className={`absolute top-5 right-5 ${CLOSE_BUTTON_CLASS}`}
-        >
-          <X className='size-4' />
-        </Drawer.Close>
-      </header>
+      </MissionPanelHeader>
 
       <div
         ref={attachScrollArea}
-        className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-[calc(1.25rem-var(--drawer-scrollbar-inset,0px))] scrollbar-thin scrollbar-gutter-both'
+        className='relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[calc(var(--spacing-panel-content)-var(--drawer-scrollbar-inset,0px))] scrollbar-thin scrollbar-gutter-both'
       >
-        <motion.div
-          key={mobile ? 'mobile-planner' : step}
-          className={`mission-drawer-body flow-root ${mobile && step === 'speeds' ? 'pb-2' : 'pb-5'}`}
-          initial={
-            reduceMotion || mobile
-              ? false
-              : { opacity: 0, transform: 'translateY(4px)' }
-          }
-          animate={{ opacity: 1, transform: 'translateY(0px)' }}
-          transition={{
-            duration: reduceMotion ? 0 : 0.15,
-            ease: [0.215, 0.61, 0.355, 1],
-          }}
+        <div
+          key={step}
+          data-planner-step={step}
+          className={`mission-drawer-body flow-root ${placingWaypoints ? '' : step === 'type' || (mobile && step === 'speeds') ? 'pb-2' : 'pb-4.5'}`}
         >
-          {!placingWaypoints && (
+          {!placingWaypoints && step !== 'speeds' && (
             <section
               className={
                 step === 'type'
                   ? ''
-                  : `border-t pt-4 ${step === 'speeds' ? 'hidden sm:block' : ''}`
+                  : 'border-t pt-4'
               }
             >
               {step === 'type' ? (
-                <div aria-label='Mission type' className='grid gap-1.5'>
+                <div aria-label='Mission type' className='grid auto-rows-fr gap-1.5'>
                   {missionTypes.map(({ value, label, Icon }) => (
                     <Button
                       key={value}
-                      onClick={() => {
+                      onClick={event => {
                         // Keep focus in the persistent header before this button unmounts.
+                        setAnimateBackEntrance(value === 'waypoint' && event.detail > 0);
                         closeButton.current?.focus({ preventScroll: true });
                         update({ type: value });
                         placementView.current = null;
@@ -487,12 +542,12 @@ export function MissionPlanner({
                           ),
                         );
                       }}
-                      className='group/mission-type -mx-1.5 flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-[10px] py-2 pr-3.5 pl-1.5 text-left outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring'
+                      className='group/mission-type -mx-1 flex min-w-0 cursor-pointer items-center gap-3 rounded-[7px] py-2 pr-3 pl-1 text-left outline-none hover:bg-list-row-hover focus-visible:ring-2 focus-visible:ring-ring'
                     >
                       <span className='grid size-8 shrink-0 place-items-center rounded-lg border border-white/5 bg-white/5 text-neutral-200'>
                         <Icon className='size-4' />
                       </span>
-                      <span className='text-xs font-medium'>{label}</span>
+                      <span className='text-cta font-medium'>{label}</span>
                       <ChevronRight
                         aria-hidden='true'
                         className='ml-auto size-4 shrink-0 text-neutral-500 group-hover/mission-type:text-neutral-200'
@@ -502,13 +557,7 @@ export function MissionPlanner({
                 </div>
               ) : (
                 <div className='flex items-start justify-between gap-3'>
-                  <div
-                    className={
-                      step === 'speeds'
-                        ? ''
-                        : 'flex w-full items-center justify-between gap-3'
-                    }
-                  >
+                  <div className='flex w-full items-center justify-between gap-3'>
                     <h3 className='text-sm font-medium'>
                       {draft.type === 'grid'
                         ? 'Grid mission'
@@ -518,7 +567,7 @@ export function MissionPlanner({
                       ? draft.waypoints.length > 0
                       : gridPlan.passCount > 0) && (
                       <span
-                        className={`text-xs text-muted-foreground ${step === 'speeds' ? 'mt-1 block' : ''}`}
+                        className='text-xs text-muted-foreground'
                       >
                         {draft.type === 'grid'
                           ? `${gridPlan.passCount} passes`
@@ -526,15 +575,6 @@ export function MissionPlanner({
                       </span>
                     )}
                   </div>
-                  {step === 'speeds' && (
-                    <Button
-                      onClick={frameRoute}
-                      className='-mt-2 inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded px-1 text-xs text-neutral-300 hover:text-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-                    >
-                      <MapIcon aria-hidden='true' className='size-3.5' />
-                      Show route
-                    </Button>
-                  )}
                 </div>
               )}
             </section>
@@ -545,29 +585,10 @@ export function MissionPlanner({
               className={placingWaypoints ? '' : 'mt-5'}
               aria-label='Build mission route'
             >
-              {placingWaypoints && draft.waypoints.length === 0 && (
-                <div className='mb-3 flex items-start gap-2.5 rounded-lg border border-white/5 bg-white/5 p-3'>
-                  <ArrowUpLeft
-                    aria-hidden='true'
-                    className='mt-0.5 size-4 shrink-0 text-neutral-400'
-                  />
-                  <p
-                    role='status'
-                    className='text-xs leading-relaxed text-neutral-400'
-                  >
-                    Choose the first waypoint on the map.
-                  </p>
-                </div>
-              )}
               {!placingWaypoints && (
                 <p className='mb-3 text-xs leading-relaxed text-muted-foreground'>
                   Place the grid on the map, then adjust its dimensions and
                   spacing.
-                </p>
-              )}
-              {placingWaypoints && hasPlannedPoints && (
-                <p className='mb-2 text-[10px] leading-relaxed text-muted-foreground'>
-                  Drag a numbered point to move it, or remove it below.
                 </p>
               )}
               {draft.type === 'waypoint' ? (
@@ -577,9 +598,16 @@ export function MissionPlanner({
                       {draft.waypoints.map((point, index) => (
                         <li
                           key={`${index}-${point.join(',')}`}
-                          className='group/waypoint flex min-h-9 items-center gap-2 rounded-md px-1.5 py-1 text-[11px] tabular-nums hover:bg-white/8 focus-within:bg-white/5'
+                          ref={index === waypointCount - 1 ? lastWaypointRow : undefined}
+                          data-waypoint-entering={point === newWaypoint ? '' : undefined}
+                          onAnimationEnd={event => {
+                            if (event.target === event.currentTarget && event.animationName === 'waypoint-row-enter') {
+                              setNewWaypoint(current => current === point ? null : current);
+                            }
+                          }}
+                          className='-mx-1 flex min-h-9 select-none items-center gap-2 rounded-[7px] px-1 py-1 text-[11px] tabular-nums hover:bg-list-row-hover focus-within:bg-white/5'
                         >
-                          <span className='w-7 shrink-0 text-center text-neutral-400'>
+                          <span className='w-7 shrink-0 text-left text-neutral-400'>
                             {index + 1}
                           </span>
                           <span
@@ -591,7 +619,7 @@ export function MissionPlanner({
                           <button
                             type='button'
                             aria-label={`Remove waypoint ${index + 1}`}
-                            className='flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-neutral-400 group-hover/waypoint:text-neutral-200 hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-ring'
+                            className='size-panel-icon flex shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-400 hover:text-neutral-100 focus-visible:text-neutral-100 focus-visible:outline-2 focus-visible:outline-ring motion-safe:transition-[color] motion-safe:duration-[120ms] motion-safe:ease-[ease]'
                             onClick={() =>
                               update({
                                 waypoints: draft.waypoints.filter(
@@ -686,64 +714,35 @@ export function MissionPlanner({
 
           {step !== 'type' && hasRoute && (
             <>
-              <section
-                aria-label='Route summary'
-                className={`mt-3 text-xs tabular-nums ${step === 'speeds' ? 'hidden sm:block' : ''}`}
-              >
-                <dl className='mt-1 grid grid-cols-2 gap-3'>
+              {draft.type === 'grid' && step === 'speeds' && (
+                <dl
+                  aria-label='Grid configuration'
+                  className='mt-4 hidden grid-cols-2 gap-3 border-t pt-4 text-xs tabular-nums sm:grid'
+                >
                   <div>
-                    <dt className='text-muted-foreground'>Distance</dt>
-                    <dd className='mt-1 text-sm font-medium'>
-                      <NumberPopIn value={distance.toFixed(2)} /> nm
+                    <dt className='text-muted-foreground'>Width</dt>
+                    <dd className='mt-1'>
+                      {draft.grid.width?.toLocaleString('en-US') ?? '—'} m
                     </dd>
                   </div>
-                  <div aria-live='polite' aria-atomic='true'>
-                    <dt className='text-muted-foreground'>Est. travel time</dt>
-                    <dd className='mt-1 text-sm font-medium'>
-                      {step === 'speeds' ? (
-                        duration
-                      ) : (
-                        <NumberPopIn value={duration} />
-                      )}
+                  <div>
+                    <dt className='text-muted-foreground'>Height</dt>
+                    <dd className='mt-1'>
+                      {draft.grid.height?.toLocaleString('en-US') ?? '—'} m
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-muted-foreground'>Rotation</dt>
+                    <dd className='mt-1'>{draft.grid.heading ?? '—'}°</dd>
+                  </div>
+                  <div>
+                    <dt className='text-muted-foreground'>Pass spacing</dt>
+                    <dd className='mt-1'>
+                      {draft.grid.spacing?.toLocaleString('en-US') ?? '—'} m
                     </dd>
                   </div>
                 </dl>
-                <p
-                  className={`mt-3 text-[10px] leading-relaxed text-muted-foreground ${step === 'speeds' ? 'border-b border-white/10 pb-4' : ''}`}
-                >
-                  Time estimate uses straight-line speed; acceleration and turns
-                  add time.
-                </p>
-                {draft.type === 'grid' && step !== 'route' && (
-                  <dl
-                    aria-label='Grid configuration'
-                    className='mt-4 grid grid-cols-2 gap-3 border-t pt-4'
-                  >
-                    <div>
-                      <dt className='text-muted-foreground'>Width</dt>
-                      <dd className='mt-1'>
-                        {draft.grid.width?.toLocaleString('en-US') ?? '—'} m
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className='text-muted-foreground'>Height</dt>
-                      <dd className='mt-1'>
-                        {draft.grid.height?.toLocaleString('en-US') ?? '—'} m
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className='text-muted-foreground'>Rotation</dt>
-                      <dd className='mt-1'>{draft.grid.heading ?? '—'}°</dd>
-                    </div>
-                    <div>
-                      <dt className='text-muted-foreground'>Pass spacing</dt>
-                      <dd className='mt-1'>
-                        {draft.grid.spacing?.toLocaleString('en-US') ?? '—'} m
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-              </section>
+              )}
               {step === 'speeds' && (
                 <section className='mt-1' aria-label='Mission speeds'>
                   <MissionSpeedFields
@@ -753,11 +752,10 @@ export function MissionPlanner({
                     onStraightChange={speed => update({ speed })}
                     onTurnChange={turnSpeed => update({ turnSpeed })}
                     errorId={speedError ? speedErrorId : undefined}
-                    mobile={mobile}
                   />
                   {speedError && (
                     <p
-                      id={speedErrorId}
+                      id={speedErrorId} data-speed-warning
                       role='alert'
                       className='mt-2 text-xs text-red-300'
                     >
@@ -768,43 +766,39 @@ export function MissionPlanner({
               )}
             </>
           )}
-        </motion.div>
+        </div>
       </div>
 
       {step !== 'type' && (
-        <footer className={`shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${step === 'speeds' ? 'mission-speeds-footer' : ''}`}>
-          {step === 'speeds' && (
-            <p className='mb-3 px-1 text-[11px] leading-relaxed text-neutral-400'>
-              {mobile ? `${vessel.id} starts moving immediately.` : `${vessel.id} will begin moving as soon as you deploy the mission.`}
-            </p>
+        <footer data-mission-planner-footer className={`shrink-0 px-panel-content pb-panel-content ${emptyWaypointList ? 'pt-2' : placingWaypoints ? 'pt-panel-action-gap' : 'pt-panel-content'}`}>
+          {step === 'speeds' ? (
+            <MissionSpeedSummary
+              distance={hasRoute ? <><NumberPopIn value={distance.toFixed(2)} /> nm</> : '—'}
+              estimate={<motion.span className='inline-block' aria-live='polite' aria-atomic='true' {...estimateReveal}>{hasRoute ? duration : '—'}</motion.span>}
+            />
+          ) : !placingWaypoints && (
+            <dl aria-label='Route summary' className='mb-panel-action-gap text-xs tabular-nums'>
+              <div>
+                <dt className='text-muted-foreground'>Distance</dt>
+                <dd className='mt-1 text-sm font-medium'>
+                  {hasRoute ? <><NumberPopIn value={distance.toFixed(2)} /> nm</> : '—'}
+                </dd>
+              </div>
+            </dl>
           )}
           {deploymentError && (
             <p role='alert' className='mb-2 text-xs text-destructive'>
               {deploymentError}
             </p>
           )}
-          <Button
+          <PanelPrimaryAction
             type='button'
-            className='mission-cta mb-2 flex min-h-9 w-full cursor-pointer items-center justify-center rounded-md border border-transparent bg-neutral-800 px-3 py-2 text-xs font-medium text-neutral-300 hover:bg-white/10 hover:text-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-100'
-            onClick={() => {
-              if (step === 'speeds') editRoute();
-              else {
-                setEditing(false);
-                setStep('type');
-              }
-            }}
-          >
-            {step === 'speeds' ? 'Back to route' : 'Back to mission type'}
-          </Button>
-          <Button
-            type='button'
-            hidden={placingWaypoints && !hasRoute}
             disabled={
               step === 'route'
                 ? !routeReady
                 : !canReviewMission(draft, vessel.simulation.maxSpeed)
             }
-            className='mission-cta flex min-h-9 w-full cursor-pointer items-center justify-center rounded-md bg-neutral-100 px-3 py-2 text-xs font-semibold text-neutral-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-40'
+            className='panel-action-padding'
             onClick={() => {
               setEditing(false);
               if (step === 'route') {
@@ -828,7 +822,7 @@ export function MissionPlanner({
             }}
           >
             {step === 'route' ? 'Set mission speeds' : 'Deploy'}
-          </Button>
+          </PanelPrimaryAction>
         </footer>
       )}
       <AlertDialog.Root
@@ -864,7 +858,7 @@ export function MissionPlanner({
                 </span>{' '}
                 will be removed.
               </AlertDialog.Description>
-              <div className='mt-6 flex justify-end gap-2'>
+              <div className='mt-panel-action-gap flex justify-end gap-2'>
                 <AlertDialog.Close
                   ref={keepPlanningButton}
                   render={<Button />}

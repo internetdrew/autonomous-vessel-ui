@@ -1,9 +1,9 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { FLEET_DEFINITIONS } from '../src/lib/vessel/fleet-definitions.ts';
-import { getVesselIdentity } from '../src/lib/vessel/vessel.ts';
-import { createVesselSimulation } from '../src/lib/vessel/simulation.ts';
-import { createMissionDraft, createVesselMissionDraft } from '../src/lib/vessel/mission.ts';
+import { FLEET_DEFINITIONS } from '@/lib/vessel/fleet-definitions.ts';
+import { getVesselIdentity } from '@/lib/vessel/vessel.ts';
+import { createVesselSimulation } from '@/lib/vessel/simulation.ts';
+import { createMissionDraft, createVesselMissionDraft } from '@/lib/vessel/mission.ts';
 
 test('fleet definitions keep individual identity separate from series', () => {
   assert.equal(new Set(FLEET_DEFINITIONS.map(vessel => vessel.id)).size, FLEET_DEFINITIONS.length);
@@ -18,7 +18,7 @@ test('fleet definitions keep individual identity separate from series', () => {
 
 test('each series provides its own planning speeds and descriptive range', () => {
   const [stormrunner, selkie] = FLEET_DEFINITIONS;
-  for (const [definition, cruise, maximum, range] of [[stormrunner, 27, 40, 700], [selkie, 22, 30, 400]]) {
+  for (const [definition, cruise, maximum, range] of [[stormrunner, 27, 40, 700], [selkie, 22, 30, 400]] as const) {
     const simulation = createVesselSimulation(undefined, definition.series.propulsion, definition.initialPosition, definition.initialHeading);
     assert.equal(simulation.getFrame().cruiseSpeed, cruise);
     assert.equal(createMissionDraft(cruise).speed, cruise);

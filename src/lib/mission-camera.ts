@@ -1,3 +1,4 @@
+import type { Vessel } from './vessel/vessel';
 import type { Map } from 'maplibre-gl';
 import type { Coordinate } from './vessel/navigation';
 import { DEFAULT_MAP_ZOOM } from './vessel/navigation';
@@ -27,5 +28,25 @@ export function fitMissionRoute(map: Map, points: Coordinate[]) {
     maxZoom: DEFAULT_MAP_ZOOM,
     duration: 300,
     animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+}
+
+export function centerMapOnVessel(map: Map, vessel: Vessel) {
+  const container = map.getContainer();
+  const occupied = (selector: string, side: 'left' | 'right') => {
+    if (container.clientWidth < 640) return 0;
+    const panel = container.querySelector<HTMLElement>(selector);
+    if (!panel || panel.hasAttribute('data-ending-style')) return 0;
+    const bounds = panel.getBoundingClientRect();
+    const viewport = container.getBoundingClientRect();
+    return Math.max(0, Math.min(container.clientWidth, side === 'left' ? bounds.right - viewport.left : viewport.right - bounds.left));
+  };
+  const left = occupied('.activity-drawer-popup', 'left');
+  const right = occupied('.mission-drawer-popup', 'right');
+  map.easeTo({
+    center: vessel.simulation.getFrame().position,
+    zoom: Math.max(map.getZoom(), DEFAULT_MAP_ZOOM),
+    offset: [(left - right) / 2, 0],
+    duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300,
   });
 }

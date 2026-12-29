@@ -20,16 +20,23 @@ export function SeamarkLayer() {
     });
 
     // When toggled back on, keep seamarks underneath voyage lines.
-    const firstVesselLayer = map.getStyle().layers.find(layer =>
-      'source' in layer && typeof layer.source === 'string' &&
-      layer.source.startsWith('vessel-lines-'),
+    const firstVesselLayer = map
+      .getStyle()
+      .layers.find(
+        layer =>
+          'source' in layer &&
+          typeof layer.source === 'string' &&
+          layer.source.startsWith('vessel-lines-'),
+      );
+    map.addLayer(
+      {
+        id: LAYER_ID,
+        type: 'raster',
+        source: SOURCE_ID,
+        paint: { 'raster-fade-duration': 0 },
+      },
+      firstVesselLayer?.id,
     );
-    map.addLayer({
-      id: LAYER_ID,
-      type: 'raster',
-      source: SOURCE_ID,
-      paint: { 'raster-fade-duration': 0 },
-    }, firstVesselLayer?.id);
 
     return () => {
       if (map.getLayer(LAYER_ID)) map.removeLayer(LAYER_ID);

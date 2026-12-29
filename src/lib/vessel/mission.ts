@@ -1,8 +1,8 @@
 import type { Coordinate } from './navigation';
 import { bearingBetween } from './navigation.ts';
 
-export type MissionType = 'waypoint' | 'grid';
-export type GridDraft = {
+type MissionType = 'waypoint' | 'grid';
+type GridDraft = {
   origin: Coordinate | null;
   center: Coordinate | null;
   width: number | null;
@@ -70,7 +70,7 @@ export function addMissionWaypoint(draft: MissionDraft, position: Coordinate, po
   };
 }
 
-export type GridPlan = {
+type GridPlan = {
   boundary: Coordinate[];
   route: Coordinate[];
   passCount: number;
@@ -142,7 +142,7 @@ export function missionSpeedError(draft: MissionDraft, maxSpeed = Infinity): str
   if (draft.speed === null || !Number.isFinite(draft.speed) || draft.speed <= 0) return 'Enter a straight-line speed greater than 0 kn.';
   if (draft.speed > maxSpeed) return `Straight-line speed must not exceed the vessel maximum of ${maxSpeed} kn.`;
   if (draft.turnSpeed === null || !Number.isFinite(draft.turnSpeed) || draft.turnSpeed <= 0) return 'Enter a turn speed greater than 0 kn.';
-  if (draft.turnSpeed > draft.speed) return 'Turn speed must not exceed straight-line speed.';
+  if (draft.turnSpeed > draft.speed) return 'Turn speed can’t be higher than Cruise.';
   return null;
 }
 
@@ -182,6 +182,10 @@ export function createDeployment(draft: MissionDraft, position: Coordinate, maxS
 }
 
 /** Reserve 100% for confirmed arrival, never for rounded near-completion. */
+export function formatRemainingDistanceNm(distance: number): string {
+  return `${distance > 0 && distance < 0.05 ? '<0.1' : distance.toFixed(1)} nm`;
+}
+
 export function missionProgressPercent(distance: number, total: number, arrived: boolean): number {
   if (arrived) return 100;
   if (!Number.isFinite(distance) || !Number.isFinite(total) || total <= 0) return 0;

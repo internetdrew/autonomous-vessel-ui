@@ -1,6 +1,6 @@
 import type { Coordinate } from './navigation';
 
-export type ActivityKind = 'command' | 'milestone';
+type ActivityKind = 'command' | 'milestone';
 export type VesselActivity = Readonly<{
   id: number;
   missionId: number;

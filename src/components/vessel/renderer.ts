@@ -31,6 +31,8 @@ export function createVesselRenderer(
 
   // mapcn owns the vessel marker and its interactions. We only move it.
   const { marker, missionMarker } = vessel;
+  const markerElement = marker.getElement();
+  let previousWakeOpacity = -1;
 
   const ringElement = document.createElement('div');
   ringElement.setAttribute('aria-hidden', 'true');
@@ -88,10 +90,9 @@ export function createVesselRenderer(
     source: historySourceId,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': '#94a3b8',
-      'line-width': 1.5,
-      'line-opacity': 0.65,
-      'line-dasharray': [2, 3],
+      'line-color': '#14b8a6',
+      'line-width': 2,
+      'line-opacity': 1,
     },
   });
   map.addLayer({
@@ -101,26 +102,25 @@ export function createVesselRenderer(
     filter: ['==', ['get', 'kind'], 'tail'],
     layout: { 'line-cap': 'butt', 'line-join': 'round' },
     paint: {
-      'line-color': '#94a3b8',
-      'line-width': 1.5,
-      'line-opacity': 0.65,
-      'line-dasharray': [2, 3],
+      'line-color': '#14b8a6',
+      'line-width': 2,
+      'line-opacity': 1,
     },
   });
   map.addLayer({
     id: futureLayerId,
     type: 'line',
     source: futureSourceId,
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-opacity': 1 },
+    layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-opacity': 1, 'line-dasharray': [3, 2] },
   });
   map.addLayer({
     id: remainingLayerId,
     type: 'line',
     source: liveSourceId,
     filter: ['==', ['get', 'kind'], 'remaining'],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-opacity': 1 },
+    layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-opacity': 1, 'line-dasharray': [3, 2] },
   });
   map.addLayer({
     id: transitLayerId,
@@ -171,6 +171,12 @@ export function createVesselRenderer(
       }
       marker.setLngLat(frame.position).setRotation(frame.heading);
       missionMarker?.setLngLat(frame.position);
+      const underway = frame.playing && (frame.phase === 'transit' || frame.phase === 'mission');
+      const wakeOpacity = underway ? Math.min(frame.speed / 8, 1) * 0.4 : 0;
+      if (wakeOpacity !== previousWakeOpacity) {
+        markerElement.style.setProperty('--wake-opacity', String(wakeOpacity));
+        previousWakeOpacity = wakeOpacity;
+      }
       const visible = String(options.showRangeRings);
       if (ringsSvg.getAttribute('data-visible') !== visible) {
         ringsSvg.setAttribute('data-visible', visible);

@@ -47,3 +47,21 @@ Built with React, TypeScript, Vite, MapLibre/mapcn, Tailwind CSS, Base UI, and M
 One simulation clock keeps vessel movement, trails, range rings, and camera tracking synchronized. React receives telemetry snapshots at 4 Hz. Automated tests cover the underlying logic; browser verification is still needed for WebGL rendering and interactions.
 
 Cross-surface UI state and the completed migration checklist are documented in [Fleet interactions](docs/fleet-interactions.md).
+
+## Tests
+
+Run `npm test` for the Vitest unit and integration suites or
+`npm run test:watch` while developing.
+
+Run `npx playwright install chromium` once after installing dependencies.
+Then run `npm run test:browser` for the headless desktop and mobile Chromium
+suite, or `npm run test:all` to run both Vitest and Playwright. Playwright
+starts Vite and serves the MapLibre worker from the installed package. It
+intercepts basemap and seamark requests, so the tests can run offline.
+
+### Pull request checks
+
+GitHub Actions runs the full test suite as the **Tests** check on pull requests
+and merge queue entries. Failed browser runs upload Playwright traces to the
+workflow run. To block merges on test failures, require the **Tests** status
+check in the target branch's ruleset after GitHub records the first run.

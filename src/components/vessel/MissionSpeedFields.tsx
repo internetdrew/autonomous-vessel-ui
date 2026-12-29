@@ -1,20 +1,17 @@
 import { MissionSpeedControl } from './MissionSpeedControl';
 
-export function MissionSpeedFields({ straight, turn, max, onStraightChange, onTurnChange, errorId, mobile = false }: {
+export function MissionSpeedFields({ straight, turn, max, onStraightChange, onTurnChange, errorId }: {
   straight: number | null;
   turn: number | null;
   max: number;
   onStraightChange: (value: number | null) => void;
   onTurnChange: (value: number | null) => void;
   errorId?: string;
-  mobile?: boolean;
 }) {
   return (
-    <div className='mission-speed-fields'>
-      <div className='mission-speed-pair'>
-        <MissionSpeedControl label='Straight-line speed' displayLabel={mobile ? 'Cruise' : undefined} value={straight} max={max} onValueChange={onStraightChange} errorId={errorId} />
-        <MissionSpeedControl label='Turn speed' displayLabel={mobile ? 'Turn' : undefined} value={turn} max={max} onValueChange={onTurnChange} errorId={errorId} />
-      </div>
+    <div className='grid gap-1'>
+      <MissionSpeedControl label='Straight-line speed' displayLabel='Cruise' value={straight} max={max} onValueChange={onStraightChange} errorId={errorId} />
+      <MissionSpeedControl label='Turn speed' displayLabel='Turn' value={turn} max={max} onValueChange={onTurnChange} errorId={errorId} />
     </div>
   );
 }

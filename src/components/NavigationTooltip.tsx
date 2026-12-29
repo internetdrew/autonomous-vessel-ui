@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 
 export const NavigationTooltipProvider = Tooltip.Provider;
@@ -7,17 +7,19 @@ export function NavigationTooltip({
   label,
   children,
   container,
+  side = 'left',
 }: {
   label: string;
   children: ReactElement;
   container?: HTMLElement;
+  side?: ComponentProps<typeof Tooltip.Positioner>['side'];
 }) {
   return (
     <Tooltip.Root>
       <Tooltip.Trigger render={children} />
       <Tooltip.Portal container={container}>
         <Tooltip.Positioner
-          side='left'
+          side={side}
           sideOffset={10}
           collisionPadding={8}
           className='z-60'

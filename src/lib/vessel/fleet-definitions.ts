@@ -9,7 +9,7 @@ import type { VesselDefinition, VesselSeries } from './vessel';
 // Speed and range from the manufacturer specification screenshots supplied by
 // the user. Range is descriptive, not an estimate of remaining endurance.
 // Both series use illustrative acceleration, drag and braking parameters.
-export const VESSEL_SERIES = {
+const VESSEL_SERIES = {
   stormrunner: {
     id: 'stormrunner',
     label: 'Stormrunner',

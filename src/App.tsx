@@ -1,4 +1,7 @@
-import { FleetInteractionProvider, FleetSelectionStatus } from '@/components/vessel/FleetInteractions';
+import {
+  FleetInteractionProvider,
+  FleetSelectionStatus,
+} from '@/components/vessel/FleetInteractions';
 import { ActivityDrawer } from '@/components/vessel/ActivityDrawer';
 import type { ActivityPayload } from '@/components/vessel/ActivityDrawer';
 import { NavigationTooltipProvider } from '@/components/NavigationTooltip';
@@ -6,6 +9,8 @@ import type { Map as MapInstance } from 'maplibre-gl';
 import { Map, MapControls } from '@/components/ui/map';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
+import { Toast } from '@base-ui/react/toast';
+import { MissionToastViewport } from '@/components/MissionToastViewport';
 import { MissionDrawer } from '@/components/vessel/MissionDrawer';
 import type { MissionDrawerPayload } from '@/components/vessel/MissionDrawer';
 import { FLEET_DEFINITIONS } from '@/lib/vessel/fleet-definitions';
@@ -21,23 +26,30 @@ function App() {
   const mapRef = useRef<MapInstance | null>(null);
   const vessels = useFleet(FLEET_DEFINITIONS);
   const initialFleetBounds = useMemo(
-    () => getFleetBounds(vessels.map(vessel => vessel.simulation.getFrame().position)),
+    () =>
+      getFleetBounds(
+        vessels.map(vessel => vessel.simulation.getFrame().position),
+      ),
     [vessels],
   );
   const [missionDrawer] = useState(() =>
     Drawer.createHandle<MissionDrawerPayload>(),
   );
-  const [activityDrawer] = useState(() => Drawer.createHandle<ActivityPayload>());
+  const [activityDrawer] = useState(() =>
+    Drawer.createHandle<ActivityPayload>(),
+  );
   const [follow, setFollow] = useState(false);
   const activityOpened = useCallback(() => {
     setFollow(false);
     if (window.matchMedia('(max-width: 639px)').matches) missionDrawer.close();
   }, [missionDrawer]);
-  const [showRangeRings, setShowRangeRings] = useState(true);
+  const [showRangeRings, setShowRangeRings] = useState(false);
   const [showSeamarks, setShowSeamarks] = useState(true);
   const stopFollowing = useCallback(() => setFollow(false), []);
   const fitFleet = useCallback(() => {
-    const bounds = getFleetBounds(vessels.map(vessel => vessel.simulation.getFrame().position));
+    const bounds = getFleetBounds(
+      vessels.map(vessel => vessel.simulation.getFrame().position),
+    );
     if (!bounds || !mapRef.current) return;
     stopFollowing();
     mapRef.current.fitBounds(bounds, {
@@ -45,47 +57,71 @@ function App() {
       maxZoom: DEFAULT_MAP_ZOOM,
       bearing: 0,
       pitch: 0,
-      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300,
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 0
+        : 300,
     });
   }, [vessels, stopFollowing]);
   return (
     <FleetInteractionProvider>
-    <main className='relative h-dvh w-full [--map-edge-inset:1rem]' aria-label='Interactive map'>
-      <FleetSelectionStatus />
-      <Map
-        ref={mapRef}
-        center={INITIAL_CENTER}
-        zoom={DEFAULT_MAP_ZOOM}
-        bounds={initialFleetBounds}
-        fitBoundsOptions={{ padding: 80, maxZoom: DEFAULT_MAP_ZOOM }}
-        theme='dark'
+      <main
+        className='relative h-dvh w-full [--map-edge-inset:1rem]'
+        aria-label='Interactive map'
       >
-        {showSeamarks && <SeamarkLayer />}
-        {vessels.map((vessel, index) => <VesselLayer
-          key={vessel.id}
-          vessel={vessel}
-          missionDrawer={missionDrawer}
-          activityDrawer={activityDrawer}
-          follow={index === 0 && follow}
-          showRangeRings={showRangeRings}
-          onPan={stopFollowing}
-        />)}
-        <FleetLabels vessels={vessels} onFocusVessel={stopFollowing} />
-        <NavigationTooltipProvider delay={350}>
-        <div className='map-toolbar text-neutral-100 [--background:#171717] [--foreground:#f5f5f5] [--accent:#262626] [--border:#262626] [--ring:#d4d4d4] absolute top-(--map-edge-inset) right-4 z-10 flex flex-col items-end gap-1.5'>
-          <MapControls className='static' showZoom showCompass showFullscreen onFitFleet={fitFleet} />
-          <MapSettings
-            showSeamarks={showSeamarks}
-            onSeamarksChange={setShowSeamarks}
-            showRangeRings={showRangeRings}
-            onRangeRingsChange={setShowRangeRings}
+        <FleetSelectionStatus />
+        <Map
+          ref={mapRef}
+          center={INITIAL_CENTER}
+          zoom={DEFAULT_MAP_ZOOM}
+          bounds={initialFleetBounds}
+          fitBoundsOptions={{ padding: 80, maxZoom: DEFAULT_MAP_ZOOM }}
+          theme='dark'
+        >
+          {showSeamarks && <SeamarkLayer />}
+          {vessels.map((vessel, index) => (
+            <VesselLayer
+              key={vessel.id}
+              vessel={vessel}
+              missionDrawer={missionDrawer}
+              activityDrawer={activityDrawer}
+              follow={index === 0 && follow}
+              showRangeRings={showRangeRings}
+              onPan={stopFollowing}
+            />
+          ))}
+          <FleetLabels vessels={vessels} onFocusVessel={stopFollowing} />
+          <NavigationTooltipProvider delay={350}>
+            <div className='map-toolbar text-neutral-100 [--background:#171717] [--foreground:#f5f5f5] [--accent:#262626] [--border:#262626] [--ring:#d4d4d4] absolute top-(--map-edge-inset) right-4 z-10 flex flex-col items-end gap-1.5'>
+              <MapControls
+                className='static'
+                showZoom
+                showCompass
+                showFullscreen
+                onFitFleet={fitFleet}
+              />
+              <MapSettings
+                showSeamarks={showSeamarks}
+                onSeamarksChange={setShowSeamarks}
+                showRangeRings={showRangeRings}
+                onRangeRingsChange={setShowRangeRings}
+              />
+            </div>
+          </NavigationTooltipProvider>
+          <ActivityDrawer
+            handle={activityDrawer}
+            vessels={vessels}
+            onOpen={activityOpened}
           />
-        </div>
-        </NavigationTooltipProvider>
-        <ActivityDrawer handle={activityDrawer} vessels={vessels} onOpen={activityOpened} />
-        <MissionDrawer handle={missionDrawer} vessels={vessels} onDeploy={stopFollowing} />
-      </Map>
-    </main>
+          <Toast.Provider limit={1}>
+            <MissionDrawer
+              handle={missionDrawer}
+              vessels={vessels}
+              onDeploy={stopFollowing}
+            />
+            <MissionToastViewport />
+          </Toast.Provider>
+        </Map>
+      </main>
     </FleetInteractionProvider>
   );
 }

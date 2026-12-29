@@ -30,7 +30,7 @@ export type VesselFrame = Readonly<{
   track: readonly Coordinate[];
 }>;
 
-export type FrameClock = {
+type FrameClock = {
   now: () => number;
   request: (callback: (now: number) => void) => number;
   cancel: (id: number) => void;
@@ -397,7 +397,7 @@ export function createVesselSimulation(
       stopLoop();
       playing = false;
       aborted = true;
-      activity.record({ missionId, kind: 'command', title: 'Mission aborted', detail: 'Remaining route discarded', position });
+      activity.record({ missionId, kind: 'command', title: 'Mission aborted', detail: `${distance.toFixed(2)} nm travelled`, position });
       actualSpeed = throttle = 0;
       legs = [];
       sampleTrack();

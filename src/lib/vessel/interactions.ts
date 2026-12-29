@@ -1,5 +1,5 @@
 /** UI coordination only. Drafts, telemetry, DOM refs and camera effects stay in their features. */
-export type MissionPanel = Readonly<{
+type MissionPanel = Readonly<{
   vesselId: string;
   planning: boolean;
   locked: boolean;
@@ -11,10 +11,10 @@ export type FleetInteractionState = Readonly<{
   mapSettingsOpen: boolean;
   announcement: string;
 }>;
-export type FleetInteractionAction =
+type FleetInteractionAction =
   | { type: 'open-map-settings' }
   | { type: 'close-map-settings' }
-  | { type: 'open-actions'; vesselId: string }
+  | { type: 'open-actions'; vesselId: string; replaceSheets?: boolean }
   | { type: 'close-actions'; vesselId: string }
   | { type: 'open-mission'; vesselId: string; planning: boolean }
   | { type: 'close-mission' }
@@ -25,7 +25,7 @@ export type FleetInteractionAction =
   | { type: 'filter-activity'; filter: string }
   | { type: 'close-activity' };
 
-export const initialFleetInteractionState: FleetInteractionState = {
+const initialFleetInteractionState: FleetInteractionState = {
   popoverVesselId: null,
   missionPanel: null,
   activityPanel: null,
@@ -45,7 +45,7 @@ export const selectActiveVesselId = (state: FleetInteractionState) =>
   state.missionPanel?.vesselId ??
   state.popoverVesselId;
 
-export function reduceFleetInteraction(
+function reduceFleetInteraction(
   state: FleetInteractionState,
   action: FleetInteractionAction,
 ): FleetInteractionState {
@@ -69,9 +69,14 @@ export function reduceFleetInteraction(
     case 'open-actions':
       if (
         !selectLockedVesselId(state) &&
-        state.popoverVesselId !== action.vesselId
+        (state.popoverVesselId !== action.vesselId ||
+          (action.replaceSheets && (state.missionPanel || state.activityPanel)))
       )
-        next = { ...state, popoverVesselId: action.vesselId };
+        next = {
+          ...state,
+          popoverVesselId: action.vesselId,
+          ...(action.replaceSheets ? { missionPanel: null, activityPanel: null } : {}),
+        };
       break;
     case 'close-actions':
       if (state.popoverVesselId === action.vesselId)

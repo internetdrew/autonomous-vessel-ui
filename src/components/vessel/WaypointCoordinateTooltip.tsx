@@ -13,7 +13,7 @@ export function WaypointCoordinateTooltip({ coordinate, children, disabled = fal
   const [longitude, latitude] = coordinate;
   return <>
     {cloneElement(children, { 'aria-describedby': disabled ? undefined : tooltipId })}
-    {!disabled && <MarkerTooltip anchor='bottom' offset={20} className='border border-neutral-800 [--foreground:var(--color-neutral-900)] [--background:var(--color-neutral-100)] whitespace-nowrap tabular-nums'>
+    {!disabled && <MarkerTooltip anchor='bottom' offset={17} className='border border-neutral-800 px-[7px] font-medium [--foreground:var(--color-neutral-900)] [--background:var(--color-neutral-100)] whitespace-nowrap tabular-nums'>
       <span id={tooltipId} role='tooltip'>
         {Math.abs(latitude).toFixed(4)}° {latitude >= 0 ? 'N' : 'S'}, {Math.abs(longitude).toFixed(4)}° {longitude >= 0 ? 'E' : 'W'}
       </span>

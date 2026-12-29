@@ -2,7 +2,7 @@ import type { VesselFrame, VesselSimulation } from './simulation';
 import type { PropulsionProfile } from './propulsion';
 import type { Coordinate } from './navigation';
 
-export type FuelTank = {
+type FuelTank = {
   name: string;
   remainingLiters: number;
   capacityLiters: number;
@@ -34,7 +34,7 @@ export type Vessel = VesselDefinition & {
   fuelTanks: readonly FuelTank[];
 };
 
-export function getVesselDisplayName(vessel: Pick<VesselDefinition, 'name' | 'series'>) {
+function getVesselDisplayName(vessel: Pick<VesselDefinition, 'name' | 'series'>) {
   return vessel.name?.trim() || vessel.series.label;
 }
 

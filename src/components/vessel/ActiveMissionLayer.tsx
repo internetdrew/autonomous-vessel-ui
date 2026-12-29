@@ -11,8 +11,8 @@ export const ActiveMissionLayer = memo(function ActiveMissionLayer({ vesselId, f
   const id = `deployed-mission-${vesselId}`;
   const departureMarker = <MapMarker longitude={mission.origin[0]} latitude={mission.origin[1]} subpixelPositioning>
     <MarkerContent className='pointer-events-none size-2.5'>
-      <span aria-label='Mission origin' className='block size-2.5 rounded-full border border-slate-400 bg-transparent' />
-      <span className='absolute left-full top-1/2 ml-2 -translate-y-1/2 whitespace-nowrap text-[11px] font-normal leading-none text-slate-400 [text-shadow:0_1px_2px_#11191f]'>
+      <span aria-label='Mission origin' className='block size-2.5 rounded-full bg-teal-500' />
+      <span className='absolute left-full top-1/2 ml-2 -translate-y-1/2 whitespace-nowrap text-[11px] font-normal leading-none text-teal-500 [text-shadow:0_1px_2px_#11191f]'>
         Mission origin
       </span>
     </MarkerContent>
@@ -26,8 +26,24 @@ export const ActiveMissionLayer = memo(function ActiveMissionLayer({ vesselId, f
   </>;
   return <>
     {departureMarker}
-    {mission.targets.map((point, index) => <MapMarker key={index} longitude={point[0]} latitude={point[1]}>
-      <MarkerContent><WaypointCoordinateTooltip coordinate={point}><span tabIndex={0} aria-label={`${index < frame.targetIndex ? 'Completed' : 'Deployed'} waypoint ${index + 1}`} className={`flex size-6 items-center justify-center rounded-full border-2 text-[10px] font-medium shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-100 ${index < frame.targetIndex ? 'border-neutral-400 bg-neutral-700 text-neutral-300' : 'border-white bg-teal-600 text-white'}`}>{index + 1}</span></WaypointCoordinateTooltip></MarkerContent>
-    </MapMarker>)}
+    {mission.targets.map((point, index) => {
+      const status = index < frame.targetIndex ? 'Visited' : index === frame.targetIndex ? 'Next' : 'Upcoming';
+      const appearance = status === 'Visited'
+        ? 'border-slate-400 bg-slate-700 text-slate-100'
+        : status === 'Next'
+          ? 'border-white bg-teal-700 text-white'
+          : 'border-teal-400 bg-neutral-900 text-teal-200';
+      return (
+        <MapMarker key={index} longitude={point[0]} latitude={point[1]}>
+          <MarkerContent>
+            <WaypointCoordinateTooltip coordinate={point}>
+              <span tabIndex={0} aria-label={`${status} waypoint ${index + 1}`} className={`flex size-6 items-center justify-center rounded-full border-2 text-[10px] font-medium shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-100 ${appearance}`}>
+                {index + 1}
+              </span>
+            </WaypointCoordinateTooltip>
+          </MarkerContent>
+        </MapMarker>
+      );
+    })}
   </>;
 });

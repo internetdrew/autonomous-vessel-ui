@@ -10,14 +10,27 @@ import { useFleetInteraction } from '@/lib/vessel/use-interactions';
 import { selectPlanningVesselId } from '@/lib/vessel/interactions';
 import type { Vessel } from '@/lib/vessel/vessel';
 
-type Props = VesselDisplayOptions & Pick<VesselActionsProps, 'vessel' | 'missionDrawer' | 'activityDrawer'> & { onPan: () => void };
+type Props = VesselDisplayOptions &
+  Pick<VesselActionsProps, 'vessel' | 'missionDrawer' | 'activityDrawer'> & {
+    onPan: () => void;
+  };
 
 function LiveMissionLayer({ vessel }: { vessel: Vessel }) {
-  const frame = useSyncExternalStore(vessel.simulation.subscribe, vessel.simulation.getSnapshot);
+  const frame = useSyncExternalStore(
+    vessel.simulation.subscribe,
+    vessel.simulation.getSnapshot,
+  );
   return <ActiveMissionLayer vesselId={vessel.id} frame={frame} />;
 }
 
-export function VesselLayer({ vessel, missionDrawer, activityDrawer, follow, showRangeRings, onPan }: Props) {
+export function VesselLayer({
+  vessel,
+  missionDrawer,
+  activityDrawer,
+  follow,
+  showRangeRings,
+  onPan,
+}: Props) {
   const { map, mapLib, isLoaded } = useMap();
   const { simulation } = vessel;
   // Responsive interaction roots can remount their markers. Track the actual
@@ -25,16 +38,11 @@ export function VesselLayer({ vessel, missionDrawer, activityDrawer, follow, sho
   const [marker, setMarker] = useState<Marker | null>(null);
   const [missionMarker, setMissionMarker] = useState<Marker | null>(null);
   const renderer = useRef<ReturnType<typeof createVesselRenderer> | null>(null);
-  const planningActive = useFleetInteraction(state => selectPlanningVesselId(state) !== null);
+  const planningActive = useFleetInteraction(
+    state => selectPlanningVesselId(state) !== null,
+  );
   useEffect(() => {
-    if (
-      !map ||
-      !mapLib ||
-      !isLoaded ||
-      !marker ||
-      !missionMarker
-    )
-      return;
+    if (!map || !mapLib || !isLoaded || !marker || !missionMarker) return;
     const instance = createVesselRenderer(
       map,
       mapLib,
@@ -54,11 +62,31 @@ export function VesselLayer({ vessel, missionDrawer, activityDrawer, follow, sho
   }, [map, mapLib, isLoaded, simulation, onPan, marker, missionMarker]);
 
   useEffect(() => {
-    renderer.current?.setOptions({ follow, showRangeRings: showRangeRings && !planningActive });
-  }, [map, mapLib, isLoaded, follow, showRangeRings, planningActive, marker, missionMarker]);
+    renderer.current?.setOptions({
+      follow,
+      showRangeRings: showRangeRings && !planningActive,
+    });
+  }, [
+    map,
+    mapLib,
+    isLoaded,
+    follow,
+    showRangeRings,
+    planningActive,
+    marker,
+    missionMarker,
+  ]);
 
-  return <>
-    <LiveMissionLayer vessel={vessel} />
-    <VesselMarker vessel={vessel} missionDrawer={missionDrawer} activityDrawer={activityDrawer} marker={setMarker} missionMarker={setMissionMarker} />
-  </>;
+  return (
+    <>
+      <LiveMissionLayer vessel={vessel} />
+      <VesselMarker
+        vessel={vessel}
+        missionDrawer={missionDrawer}
+        activityDrawer={activityDrawer}
+        marker={setMarker}
+        missionMarker={setMissionMarker}
+      />
+    </>
+  );
 }

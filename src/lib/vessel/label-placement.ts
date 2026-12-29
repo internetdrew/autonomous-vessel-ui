@@ -12,9 +12,9 @@ export function placeVesselLabel(
   viewport: { width: number; height: number },
   obstacles: LabelRect[],
   preferred: LabelSide = 'below',
+  gap = 14,
 ) {
-  const gap = 14,
-    edge = 12;
+  const edge = 12;
   const positions = {
     below: {
       x: hull.x + (hull.width - size.width) / 2,

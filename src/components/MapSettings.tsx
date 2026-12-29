@@ -1,7 +1,7 @@
 import { useFleetInteraction, useFleetInteractions } from '@/lib/vessel/use-interactions';
 import { selectPlanningVesselId } from '@/lib/vessel/interactions';
 import { NavigationTooltip } from '@/components/NavigationTooltip';
-import { CLOSE_BUTTON_CLASS } from '@/components/CloseButton';
+import { PANEL_ICON_BUTTON_CLASS } from '@/components/CloseButton';
 import { useId } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Switch } from '@base-ui/react/switch';
@@ -28,7 +28,7 @@ function SettingSwitch({
   return (
     <label
       htmlFor={id}
-      className='relative flex min-h-11 w-full cursor-pointer items-center justify-between gap-6 text-[13px]'
+      className='relative flex py-3 w-full cursor-pointer items-center justify-between gap-6 text-[13px]'
     >
       {label}
       <Switch.Root
@@ -64,7 +64,7 @@ export function MapSettings({
         aria-label='Map settings'
         disabled={planning}
         aria-describedby={planning ? 'vessel-selection-status' : undefined}
-        className='disabled:cursor-default disabled:opacity-40 flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background text-foreground shadow-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
+        className='disabled:cursor-default disabled:opacity-40 flex size-[2.125rem] cursor-pointer items-center justify-center rounded-md border bg-background text-foreground shadow-sm hover:bg-accent dark:hover:bg-list-row-hover focus-visible:outline-2 focus-visible:outline-ring'
       >
         <Settings className='size-4' />
       </Popover.Trigger>
@@ -77,13 +77,13 @@ export function MapSettings({
           collisionPadding={12}
           className='z-50'
         >
-          <Popover.Popup finalFocus={() => interactions.getSnapshot().missionPanel?.planning ? false : true} className='[--popover:#171717] [--popover-foreground:#f5f5f5] [--border:#262626] [--muted:#262626] [--input:#525252] [--primary:#f5f5f5] [--background:#171717] [--ring:#d4d4d4] relative w-72 max-w-[calc(100vw-24px)] origin-(--transform-origin) rounded-lg border bg-popover p-4 text-popover-foreground shadow-[0_8px_24px_rgba(0,0,0,0.22)] outline-none transition-[scale,opacity] duration-100 ease-out data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 motion-reduce:transition-none'>
+          <Popover.Popup finalFocus={() => interactions.getSnapshot().missionPanel?.planning ? false : true} className='[--popover:#171717] [--popover-foreground:#f5f5f5] [--border:#262626] [--muted:#262626] [--input:#525252] [--primary:#f5f5f5] [--background:#171717] [--ring:#d4d4d4] relative w-72 max-w-[calc(100vw-24px)] origin-(--transform-origin) rounded-vessel-popover border bg-popover p-panel-content text-popover-foreground shadow-[0_8px_24px_rgba(0,0,0,0.22)] outline-none transition-[scale,opacity] duration-100 ease-out data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 motion-reduce:transition-none'>
             <Popover.Title className='pr-6 text-sm font-medium'>
               Map settings
             </Popover.Title>
             <Popover.Close
               aria-label='Close map settings'
-              className={`absolute top-3 right-3 ${CLOSE_BUTTON_CLASS}`}
+              className={`absolute top-panel-content right-panel-content ${PANEL_ICON_BUTTON_CLASS}`}
             >
               <X className='size-4' />
             </Popover.Close>

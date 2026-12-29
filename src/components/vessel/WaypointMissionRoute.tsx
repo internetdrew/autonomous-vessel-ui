@@ -4,8 +4,10 @@ import type { FeatureCollection } from 'geojson';
 import { useMap } from '@/components/ui/map';
 import type { Coordinate } from '@/lib/vessel/navigation';
 
-const DRAW_DURATION_MS = 240;
-const easeOutCubic = (progress: number) => 1 - (1 - progress) ** 3;
+const MIN_DRAW_DURATION_MS = 120;
+const MAX_DRAW_DURATION_MS = 200;
+const DRAW_MS_PER_PIXEL = 0.3;
+const easeOutQuad = (progress: number) => 1 - (1 - progress) ** 2;
 
 function lineData(coordinates: Coordinate[]): FeatureCollection {
   return {
@@ -61,12 +63,16 @@ export function WaypointMissionRoute({ id, coordinates, revision, visible }: {
     const to = coordinates[coordinates.length - 1];
     // Follow the short longitude span across the date line.
     const longitudeDelta = ((to[0] - from[0] + 540) % 360) - 180;
+    const screenStart = map.project(from);
+    const screenEnd = map.project([from[0] + longitudeDelta, to[1]]);
+    const screenDistance = Math.hypot(screenEnd.x - screenStart.x, screenEnd.y - screenStart.y);
+    const duration = Math.min(MAX_DRAW_DURATION_MS, MIN_DRAW_DURATION_MS + screenDistance * DRAW_MS_PER_PIXEL);
     source.setData(lineData([...prefix, [...from]]));
     const start = performance.now();
     let frame = 0;
     const draw = (now: number) => {
-      const progress = Math.max(0, Math.min(1, (now - start) / DRAW_DURATION_MS));
-      const eased = easeOutCubic(progress);
+      const progress = Math.max(0, Math.min(1, (now - start) / duration));
+      const eased = easeOutQuad(progress);
       // Each asynchronous source update owns its geometry snapshot.
       source.setData(lineData(progress === 1 ? coordinates : [...prefix, [
         from[0] + longitudeDelta * eased,
